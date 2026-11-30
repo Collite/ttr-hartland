@@ -1,4 +1,4 @@
-"""The CSV counterpart of the S3 detector in ``data/stories/detectors/s3.sql``."""
+"""S3's observed CSV rates and its legacy composite detector."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ HISTORY_FROM = pd.Timestamp(2024, 1, 1)
 SLOT_DAY = pd.Timestamp(2023, 1, 1)
 DAY = pd.Timedelta(days=1)
 OPENING_BREADTH = pd.Timedelta(days=90)
+ORDER_COLUMNS = ("sales_order_id", "customer_id", "ordered_on", "channel")
 
 
 def _days(duty: pd.DataFrame, in_area: pd.DataFrame, first: str, last: str) -> pd.Series:
@@ -43,11 +44,9 @@ def _added_lines(build: Build, orders: pd.DataFrame, patrons: pd.DataFrame) -> p
     return added
 
 
-def rates(build: Build) -> pd.DataFrame:
-    """The four per-rep rates over the SQL detector's market and date window."""
+def _duties(build: Build) -> tuple[pd.DataFrame, pd.Timestamp]:
     assignments = build.narrow("assignment", ("employee_id", "area_id", "kind", "valid_from", "valid_to"))
-    orders = build.narrow("sales_order", ("sales_order_id", "customer_id", "ordered_on", "channel"))
-    as_of = orders["ordered_on"].max()
+    as_of = build.narrow("sales_order", ORDER_COLUMNS)["ordered_on"].max()
     duty = assignments.loc[
         assignments["kind"].eq("rep_area")
         & assignments["valid_to"].ge(HISTORY_FROM)
@@ -55,21 +54,62 @@ def rates(build: Build) -> pd.DataFrame:
     ].copy()
     duty["from_day"] = duty["valid_from"].where(duty["valid_from"].ge(HISTORY_FROM), HISTORY_FROM)
     duty["to_day"] = duty["valid_to"].where(duty["valid_to"].le(as_of), as_of)
+    return duty, as_of
+
+
+def _market(build: Build) -> pd.DataFrame:
+    stores = build.narrow("store", ("store_id", "area_id", "chain_id", "store_class", "opened_on", "closed_on"))
+    chains = build.narrow("chain", ("chain_id", "is_key_account"))
+    key_accounts = chains.loc[chains["is_key_account"].eq(True), "chain_id"]
+    return stores[stores["store_class"].ne("horeca") & ~stores["chain_id"].isin(key_accounts)]
+
+
+def _retail(build: Build) -> pd.DataFrame:
+    customers = build.narrow("customer", ("customer_id", "store_id", "channel", "since", "until", "status"))
+    return customers[customers["channel"].eq("small_retail")]
+
+
+def _acquisition_days(territories: pd.DataFrame, eligible: pd.DataFrame) -> pd.Series:
+    # The store is at risk before the draw on its first win day. Churn never puts it back at risk.
+    last = eligible[["since", "closed_on"]].min(axis="columns")
+    return _days(territories, eligible.assign(eligible_through=last), "opened_on", "eligible_through")
+
+
+def acquisition_counts(build: Build) -> pd.DataFrame:
+    """Per-rep wins and eligible store-days, as in `data/stories/s3_acquisition.sql`."""
+    duty, _ = _duties(build)
+    reps = pd.Index(duty["employee_id"].unique(), name="employee_id")
+    if duty.empty:
+        return pd.DataFrame(index=reps, columns=["wins", "potential_days"], dtype="int64")
+    territories = duty[duty["area_id"].notna()]
+    eligible = _retail(build).merge(_market(build), on="store_id")
+    return pd.DataFrame(
+        {
+            "wins": _events(territories, eligible, "since").reindex(reps, fill_value=0),
+            "potential_days": _acquisition_days(territories, eligible).reindex(reps, fill_value=0),
+        }
+    )
+
+
+def rates(build: Build, *, legacy_acquisition: bool = False) -> pd.DataFrame:
+    """The four per-rep rates. The historical composite uses its original acquisition denominator."""
+    duty, as_of = _duties(build)
     reps = pd.Index(duty["employee_id"].unique(), name="employee_id")
     if duty.empty:
         return pd.DataFrame(columns=["conversion", "acquisition", "churn", "cross_sell"], index=reps, dtype=float)
 
-    stores = build.narrow("store", ("store_id", "area_id", "chain_id", "store_class", "opened_on", "closed_on"))
-    chains = build.narrow("chain", ("chain_id", "is_key_account"))
-    key_accounts = chains.loc[chains["is_key_account"].eq(True), "chain_id"]
-    market = stores[stores["store_class"].ne("horeca") & ~stores["chain_id"].isin(key_accounts)]
-    customers = build.narrow("customer", ("customer_id", "store_id", "channel", "since", "until", "status"))
-    retail = customers[customers["channel"].eq("small_retail")]
-    patrons = retail[retail["since"].notna()].merge(market[["store_id", "area_id"]], on="store_id")
+    orders = build.narrow("sales_order", ORDER_COLUMNS)
+    market = _market(build)
+    retail = _retail(build)
+    eligible = retail.merge(market, on="store_id")
+    patrons = eligible[eligible["since"].notna()]
     territories = duty[duty["area_id"].notna()]
-    store_days = _days(territories, market, "opened_on", "closed_on").reindex(reps)
     active_days = _days(territories, patrons, "since", "until").reindex(reps)
-    potential_days = store_days - active_days.fillna(0)
+    if legacy_acquisition:
+        store_days = _days(territories, market, "opened_on", "closed_on").reindex(reps)
+        potential_days = store_days - active_days.fillna(0)
+    else:
+        potential_days = _acquisition_days(territories, eligible).reindex(reps, fill_value=0)
 
     visits = build.narrow("visit", ("employee_id", "store_id", "customer_id", "kind", "day", "outcome"))
     sales = visits[
@@ -108,7 +148,7 @@ def ranks(observed: pd.DataFrame) -> pd.DataFrame:
 
 def s3(build: Build, stories: StoriesConfig) -> float:
     """Count story pins in their required placement bands, including when the build is a null control."""
-    places = ranks(rates(build))["place"]
+    places = ranks(rates(build, legacy_acquisition=True))["place"]
     if places.empty:
         return 0.0
     assignments = build.narrow("assignment", ("employee_id", "area_id", "kind", "valid_from", "valid_to"))

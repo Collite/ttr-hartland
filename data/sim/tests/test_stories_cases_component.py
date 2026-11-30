@@ -13,9 +13,13 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import psycopg
 import pytest
+from psycopg import sql
 
+from hartland_sim.checks.s3 import acquisition_counts, s3
+from hartland_sim.checks.s3 import rates as s3_rates
 from hartland_sim.checks.stories import Build, a6, s5, s5_best_worst, s6
 from hartland_sim.config import STORIES_DIR, StoriesConfig
 
@@ -325,6 +329,152 @@ def test_s3_acquisition_is_per_potential_store_not_per_day(db: psycopg.Connectio
     acquisition = {rep: float(rates[rep]["acquisition"]) for rep in (1, 2)}
     assert acquisition[1] == pytest.approx(1 / (50 * 366 - 214))
     assert acquisition[2] == pytest.approx(acquisition[1])
+
+
+def _s3_fixture_csv(db: psycopg.Connection, run: Path) -> Build:
+    for table in (
+        "area",
+        "assignment",
+        "chain",
+        "customer",
+        "product",
+        "sales_order",
+        "sales_order_line",
+        "sku",
+        "store",
+        "visit",
+    ):
+        query = sql.SQL("COPY hartland.{} TO STDOUT WITH (FORMAT CSV, HEADER)").format(sql.Identifier(table))
+        with (run / f"{table}.csv").open("wb") as out, db.cursor().copy(query) as copy:
+            for chunk in copy:
+                out.write(chunk)
+    return Build(run)
+
+
+def _assert_s3_acquisition(db: psycopg.Connection, build: Build, expected: dict[int, tuple[int, int]]) -> None:
+    sql_rows = db.execute((STORIES_DIR / "s3_acquisition.sql").read_text(encoding="utf-8")).fetchall()
+    assert {rep: (wins, days) for rep, wins, days, _ in sql_rows} == expected
+    counts = acquisition_counts(build)
+    assert dict(zip(counts.index, counts.itertuples(index=False, name=None), strict=True)) == expected
+
+    old_wins = _cte(db, "detectors/s3.sql", "won")
+    assert {rep: wins for rep, (wins, _) in expected.items() if wins} == {
+        rep: row["n"] for rep, row in old_wins.items()
+    }
+    csv_rates = s3_rates(build)["acquisition"]
+    for rep, wins, days, acquisition in sql_rows:
+        if days:
+            assert float(acquisition) == pytest.approx(wins / days)
+            assert csv_rates.loc[rep] == pytest.approx(wins / days)
+        else:
+            assert acquisition is None and pd.isna(csv_rates.loc[rep])
+
+
+def test_s3_legacy_acquisition_exposure_after_a_loss(db: psycopg.Connection, put: Put, tmp_path: Path) -> None:
+    """A day-2 win and day-4 loss: the old denominator counts days 1, 4 and 5. The generator offers days 1 and 2."""
+    with db.transaction(force_rollback=True):
+        put(db, "area", area_id=10, code="PHA-03")
+        put(db, "assignment", assignment_id=1, employee_id=1, kind="rep_area", area_id=10, **TENURE)
+        put(db, "store", store_id=1, area_id=10, store_class="minimarket")
+        put(
+            db,
+            "customer",
+            customer_id=1,
+            channel="small_retail",
+            store_id=1,
+            since=date(2024, 1, 2),
+            until=date(2024, 1, 3),
+            status="lost",
+        )
+        _last_order_day(db, put, date(2024, 1, 5))
+        assert _cte(db, "detectors/s3.sql", "won")[1]["n"] == 1
+        assert float(_cte(db, "detectors/s3.sql", "rates")[1]["acquisition"]) == pytest.approx(1 / 3)
+        assert _one(db, "detectors/s3.sql") == 1
+        build = _s3_fixture_csv(db, tmp_path)
+        _assert_s3_acquisition(db, build, {1: (1, 2)})
+    assert s3_rates(build, legacy_acquisition=True).loc[1, "acquisition"] == pytest.approx(1 / 3)
+    assert s3(build, StoriesConfig.load()) == 1
+
+
+@pytest.mark.parametrize(
+    ("since", "until", "status", "opened_on", "closed_on", "expected"),
+    [
+        pytest.param(None, None, "potential", None, None, {1: (0, 1), 2: (0, 4)}, id="never-won"),
+        pytest.param(
+            date(2023, 12, 1),
+            date(2024, 1, 1),
+            "lost",
+            None,
+            None,
+            {1: (0, 0), 2: (0, 0)},
+            id="won-before-window",
+        ),
+        pytest.param(
+            date(2024, 1, 2),
+            date(2024, 1, 3),
+            "lost",
+            None,
+            None,
+            {1: (0, 1), 2: (1, 1)},
+            id="won-on-transfer",
+        ),
+        pytest.param(
+            None,
+            None,
+            "potential",
+            date(2024, 1, 2),
+            date(2024, 1, 4),
+            {1: (0, 0), 2: (0, 3)},
+            id="bounded-open-days",
+        ),
+    ],
+)
+def test_s3_acquisition_exposure_follows_territory_on_each_day(
+    db: psycopg.Connection,
+    put: Put,
+    tmp_path: Path,
+    since: date | None,
+    until: date | None,
+    status: str,
+    opened_on: date | None,
+    closed_on: date | None,
+    expected: dict[int, tuple[int, int]],
+) -> None:
+    with db.transaction(force_rollback=True):
+        put(db, "area", area_id=10)
+        put(
+            db,
+            "assignment",
+            assignment_id=1,
+            employee_id=1,
+            kind="rep_area",
+            area_id=10,
+            valid_from=TENURE["valid_from"],
+            valid_to=date(2024, 1, 1),
+        )
+        put(
+            db,
+            "assignment",
+            assignment_id=2,
+            employee_id=2,
+            kind="rep_area",
+            area_id=10,
+            valid_from=date(2024, 1, 2),
+            valid_to=TENURE["valid_to"],
+        )
+        put(
+            db,
+            "store",
+            store_id=1,
+            area_id=10,
+            store_class="minimarket",
+            opened_on=opened_on,
+            closed_on=closed_on,
+        )
+        put(db, "customer", customer_id=1, channel="small_retail", store_id=1, since=since, until=until, status=status)
+        _last_order_day(db, put, date(2024, 1, 5))
+        db.execute("SET LOCAL search_path TO hartland")
+        _assert_s3_acquisition(db, _s3_fixture_csv(db, tmp_path), expected)
 
 
 def test_s3_the_historys_first_orders_add_no_line(db: psycopg.Connection, put: Put) -> None:
