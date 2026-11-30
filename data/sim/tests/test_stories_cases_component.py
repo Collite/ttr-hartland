@@ -17,8 +17,11 @@ import pandas as pd
 import psycopg
 import pytest
 from psycopg import sql
+from psycopg.types.json import Jsonb
 
+from hartland_sim.checks import s3_acquisition_diagnostics, s3_skills
 from hartland_sim.checks.s3 import acquisition_counts, s3
+from hartland_sim.checks.s3 import counts as s3_counts
 from hartland_sim.checks.s3 import rates as s3_rates
 from hartland_sim.checks.stories import Build, a6, s5, s5_best_worst, s6
 from hartland_sim.config import STORIES_DIR, StoriesConfig
@@ -356,6 +359,23 @@ def _assert_s3_acquisition(db: psycopg.Connection, build: Build, expected: dict[
     assert {rep: (wins, days) for rep, wins, days, _ in sql_rows} == expected
     counts = acquisition_counts(build)
     assert dict(zip(counts.index, counts.itertuples(index=False, name=None), strict=True)) == expected
+    observed = s3_counts(build, reconcile=True)
+    statement = s3_skills.paired_sql(s3_skills.DETECTOR.read_text(encoding="utf-8"))
+    paired = db.execute(statement, {"labels": Jsonb({}), "null": False}).fetchone()
+    assert paired is not None
+    for row in paired[2]:
+        rep = int(row["employee_id"])
+        assert (row["wins"], row["potential_days"]) == expected[rep]
+        assert row["legacy_potential_days"] == observed.at[rep, "legacy_potential_days"]
+    assert {int(row["employee_id"]) for row in paired[2]} == set(expected)
+    actual = observed[["wins", "potential_days"]]
+    assert dict(zip(actual.index, actual.itertuples(index=False, name=None), strict=True)) == expected
+    appeal = pd.DataFrame({"customer_id": [1], "appeal": [1.2], "neutral_daily_hazard": [0.002]})
+    opportunity = s3_acquisition_diagnostics.store_days(build, appeal).set_index("employee_id")
+    for rep, (wins, days) in expected.items():
+        assert opportunity.loc[rep, "eligible_days"] == days
+        assert opportunity.loc[rep, "wins"] == wins
+        assert opportunity.loc[rep, "expected_neutral_wins"] == pytest.approx(0.002 * days)
 
     old_wins = _cte(db, "detectors/s3.sql", "won")
     assert {rep: wins for rep, (wins, _) in expected.items() if wins} == {
