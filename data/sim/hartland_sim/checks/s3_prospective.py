@@ -162,6 +162,7 @@ def freeze(root: Path, dsn: str, image: str) -> None:
         "modes": MODES,
         "rule": {
             "story_min": s3_skills.STORY_MIN,
+            "story_retention_min": s3_skills.STORY_RETENTION_MIN,
             "absolute_full_null_max_exclusive": s3_skills.NULL_MAX,
             "reps": s3_skills.REP_COUNT,
             "paired_by": "warm-up employee ID and slot; null measured against story skills",

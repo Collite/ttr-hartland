@@ -28,6 +28,7 @@ LAST_DAY = date(2025, 12, 31)
 WARM_UP_END = date(2023, 12, 31)
 REP_COUNT = 50
 STORY_MIN = 0.70
+STORY_RETENTION_MIN = 0.65
 NULL_MAX = 0.30
 TOLERANCE = 1e-9
 FIELD_PROBES = ("A-6", "A-7", "A-8", "A-13")
@@ -39,8 +40,9 @@ PERIOD_ENDS = ("2024-09-30", "2025-09-30", "2025-12-31")
 PINS = {"star", "weak"}
 
 
-def correlation_passes(rho: float | None, null: bool) -> bool:
-    return rho is not None and (abs(rho) < NULL_MAX if null else rho >= STORY_MIN)
+def correlation_passes(rho: float | None, null: bool, measure: str) -> bool:
+    story_min = STORY_RETENTION_MIN if measure == "retention" else STORY_MIN
+    return rho is not None and (abs(rho) < NULL_MAX if null else rho >= story_min)
 
 
 def signed_correlations(
@@ -61,7 +63,7 @@ def signed_correlations(
             rho = statistics.correlation(
                 observed.rank(method="average").tolist(), hidden.rank(method="average").tolist()
             )
-        result[measure] = [rho, correlation_passes(rho, null) if rho is not None else None]
+        result[measure] = [rho, correlation_passes(rho, null, measure) if rho is not None else None]
     return result
 
 

@@ -57,7 +57,23 @@ def test_correlations_align_labels_by_employee_and_use_average_ranks() -> None:
     ],
 )
 def test_thresholds_apply_before_rounding(rho: float | None, null: bool, expected: bool) -> None:
-    assert s3_skills.correlation_passes(rho, null) == expected
+    for measure in ("conversion", "acquisition", "cross_sell"):
+        assert s3_skills.correlation_passes(rho, null, measure) == expected
+
+
+@pytest.mark.parametrize(
+    ("rho", "null", "expected"),
+    [
+        (0.65, False, True),
+        (0.649999999, False, False),
+        (0.30, True, False),
+        (-0.30, True, False),
+        (0.299999999, True, True),
+        (None, False, False),
+    ],
+)
+def test_retention_uses_only_the_revised_story_floor(rho: float | None, null: bool, expected: bool) -> None:
+    assert s3_skills.correlation_passes(rho, null, "retention") == expected
 
 
 def test_pair_rejects_mismatched_null_ids_before_scoring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

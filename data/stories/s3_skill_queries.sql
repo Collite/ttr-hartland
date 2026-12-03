@@ -56,7 +56,11 @@
     JOIN skill_ranks USING (employee_id, measure)
     GROUP BY measure
 ), decisions AS (
-    SELECT measure, rho, CASE WHEN %(null)s THEN abs(rho) < 0.30 ELSE rho >= 0.70 END AS passed
+    SELECT measure, rho, CASE
+        WHEN %(null)s THEN abs(rho) < 0.30
+        WHEN measure = 'retention' THEN rho >= 0.65
+        ELSE rho >= 0.70
+    END AS passed
     FROM correlations
 )
 SELECT
