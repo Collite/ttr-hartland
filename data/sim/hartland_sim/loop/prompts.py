@@ -23,8 +23,8 @@ station, whose rep merchandises — by `world.yaml policies.prompt_rules`:
   importance (`order_by_importance`), within an equal one by the average revenue per buying point
   (`tie_break_by_avg_revenue_per_buying_point`), without the products rejected in the last `rejection_memory_days`
   and the lines it rejected `stop_after_rejections` times (`drop_rejected`, A-13), without the lines excluded that
-  month (`drop_seasonally_excluded`): one prompt for each of the first `max_products` products, with up to
-  `max_items` of its SKUs;
+  month (`drop_seasonally_excluded`): up to `max_products` prompts in that order, with up to `max_items` SKUs
+  per product and at most one prompt per remaining rejection on its line;
 - `ai_tip` (R-7's "AI tip", PO-TIP): of what is left after those drops, the first SKU in that order of `importance`
   that `peer_share` of the store's cluster bought, of a line no listing prompt offers; flagged `ai_tip`;
 - `pos_placement` (R-2, PO-STOJAN): the store's line with the largest `World.display_uplift`, at least
@@ -440,10 +440,22 @@ def unsupplied(
     offers = tie_break_by_avg_revenue_per_buying_point(offers, book.importance, briefing.average)
     rejected, rejections = purchases.rejected.get(customer_id, {}), purchases.rejections.get(customer_id, {})
     left = drop_seasonally_excluded(drop_rejected(offers, book, rejected, rejections, day), book, day)
-    out = []
-    for k, skus in left[: int(book.parameter("unsupplied_items", "max_products"))]:
+    stop = int(book.parameter("unsupplied_items", "stop_after_rejections"))
+    max_products = int(book.parameter("unsupplied_items", "max_products"))
+    max_items = int(book.parameter("unsupplied_items", "max_items"))
+    # Reserve room for each draft locally. Only classification records an actual rejection.
+    reserved = dict(rejections)
+    out: list[Draft] = []
+    for k, skus in left:
+        if len(out) >= max_products:
+            break
         product = book.products[k]
-        offered = skus[: int(book.parameter("unsupplied_items", "max_items"))]
+        line = book.line_codes[product.line]
+        line_count = reserved.get(line, 0)
+        if line_count >= stop:
+            continue
+        reserved[line] = line_count + 1
+        offered = skus[:max_items]
         reasons = [
             {
                 "sku": book.sku_codes[s],
@@ -459,7 +471,7 @@ def unsupplied(
         if purchases.average[best] > 0:
             said += f", srovnatelné prodejny odebírají v průměru {czk(purchases.average[best])} Kč/měsíc"
         payload = {
-            "line": book.line_codes[product.line],
+            "line": line,
             "product": product.code,
             "skus": [book.sku_codes[s] for s in offered],
             "reasons": reasons,

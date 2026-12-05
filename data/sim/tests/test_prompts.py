@@ -547,8 +547,61 @@ def test_a13_s_store_rejects_every_noodle_listing_prompt_and_the_rule_stops_afte
                 if rejections > before:  # its note: the first refusal plainly, the later ones "again" (review-233 R6)
                     assert said[v.visit_id].planted and said[v.visit_id].again == (before > 0)
         day += timedelta(days=14)
-    assert rejections >= 3 and noodles_after == 0
+    assert rejections == 3 and noodles_after == 0
     assert world.purchases is not None and world.purchases.rejections[store.customer_id]["NUDLE"] == rejections
+
+
+@pytest.mark.parametrize("limit", [3, 2])
+def test_the_visit_reserves_the_remaining_allowance_per_line(opening: Setup, book: Rulebook, limit: int) -> None:
+    world = Checkpoint.of(opening.world).restore()
+    rules = Rules.of(world, WORLD, STORIES)
+    (store,) = [c for c in world.customers.values() if REFUSES in c.traits]
+    tourplan_id = world.tourplan_of[str(store.store)]
+    tourplan = world.tourplans[tourplan_id]
+    day = date(2023, 3, 6)
+    planned = Planned(1001, tourplan_id, tourplan)
+    demand, purchases = world.demand, world.purchases
+    assert demand is not None and purchases is not None
+    row = int(purchases.rows[book.customers[store.customer_id]])
+    group = int(demand.point_group[book.points[tourplan.delivery_point_id]])
+    live = demand.catalogue.live(day)[group]
+    last = purchases.last_bought[row]
+    last[:] = day.toordinal() - 1
+    priority = list(book.importance)
+    for code, importance, average in (
+        ("NUDLE-HOVEZI", 10, 800.0),
+        ("NUDLE-KURECI", 10, 600.0),
+        ("NUDLE-KARI", 10, 400.0),
+        ("CLASSIC", 5, 200.0),
+        ("GOLD", 5, 100.0),
+    ):
+        sku = next(i for i, index in enumerate(book.sku_product) if live[i] and book.products[index].code == code)
+        last[sku] = 0
+        priority[sku] = importance
+        purchases.average[sku] = average
+    rule = book.rules["unsupplied_items"]
+    rule = replace(rule, parameters={**rule.parameters, "stop_after_rejections": limit})
+    book = replace(book, rules={rule.kind: rule}, importance=tuple(priority))
+    previous = {"NUDLE-HOVEZI": day.toordinal() - 1}
+    purchases.rejected[store.customer_id] = previous.copy()
+    purchases.rejections[store.customer_id] = {"NUDLE": limit - 1}
+
+    found = generate(world, book, rules, day, [planned])
+
+    assert [prompt.product for prompt in found] == ["NUDLE-KURECI", "CLASSIC", "GOLD"]
+    noodle = found[0]
+    assert noodle.shown
+    assert purchases.rejected[store.customer_id] == previous
+    assert purchases.rejections[store.customer_id] == {"NUDLE": limit - 1}
+
+    classify(world, book, day, found, [_visit(noodle, world)], [])
+
+    assert noodle.outcome == "rejected"
+    assert purchases.rejections[store.customer_id]["NUDLE"] == limit
+    assert purchases.rejected[store.customer_id]["NUDLE-KURECI"] == day.toordinal()
+    assert "NUDLE-KARI" not in purchases.rejected[store.customer_id]
+    later = generate(world, book, rules, day + timedelta(days=1), [planned])
+    assert all(prompt.line != "NUDLE" for prompt in later)
 
 
 # ── T7: the loop ───────────────────────────────────────────────────────────────
