@@ -781,6 +781,18 @@ def pushes(stories: StoriesConfig) -> tuple[Push, ...]:
     return (Push(p["region"], p["line"], p["dip_pct"] / 100, p["from"], p["until"]),)
 
 
+def launch_lift(demand: Demand, stories: StoriesConfig) -> tuple[date, SkuLift] | None:
+    anomaly = stories.anomaly("A-2")
+    params = anomaly.parameters
+    goods = demand.catalogue
+    if not anomaly.enabled or params["sku"] not in goods.sku_codes:
+        return None
+    sku = goods.sku_codes.index(params["sku"])
+    regions = [demand.regions.index(region) for region in params["regions"] if region in demand.regions]
+    uplift = np.where(np.isin(demand.point_region, regions), float(params["demand_over_plan"]) - 1, 0.0)
+    return params["launched_on"], SkuLift(sku, int(goods.line[sku]), uplift, cannibalises=False)
+
+
 def elasticity(demand: Demand, stories: StoriesConfig) -> Array:
     """(C, L) each customer × line's hidden elasticity (S6): `high` for about `high_share` of them, else `low`, drawn
     from stream `elasticity` by (customer, line). A high one is likelier where shoppers watch prices: by the street of
@@ -816,6 +828,7 @@ class Terms:
     promotions: PromotionTerms
     pushes: tuple[Push, ...]
     elasticity: Array  # (C, L)
+    launch: tuple[date, SkuLift] | None = None  # A-2, start and regional SKU uplift
     _eligible: dict[int, Array] = field(default_factory=dict, repr=False)
     _generation: int = field(default=0, repr=False)  # the `Demand.generation` `_eligible` was made at
     _point: dict[int, int] = field(default_factory=dict, repr=False)
@@ -829,6 +842,7 @@ class Terms:
             PromotionTerms.of(stories),
             pushes(stories),
             elasticity(demand, stories),
+            launch_lift(demand, stories),
         )
 
     def point(self, delivery_point_id: int) -> int:
@@ -866,6 +880,8 @@ class Terms:
         for push in self.pushes:
             if push.first <= day <= push.last and push.region in demand.regions:
                 factor[demand.point_region == demand.regions.index(push.region), index[push.line]] *= 1 - push.cut
+        if self.launch is not None and day >= self.launch[0]:
+            skus.append(self.launch[1])
         return Today(factor, tuple(skus))
 
     def _mask(self, promotion: Promotion, day: date, world: World) -> Array:

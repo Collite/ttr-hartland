@@ -1,13 +1,19 @@
 """Step 5 of the day loop: DC picks, replenishment and the stock ledger."""
 
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
+from math import ceil
 
+from hartland_sim.config import StoriesConfig, WorldConfig
+from hartland_sim.dates import month_end, next_working_day
 from hartland_sim.ids import row_id
 from hartland_sim.loop.pricing import milli
+from hartland_sim.setup.policies import stock_policy_periods
+from hartland_sim.setup.portfolio import Sku
 from hartland_sim.setup.rows import Row, row
-from hartland_sim.world import StockBackorder, Stockout, World
+from hartland_sim.world import Purchase, PurchaseLine, Stock, StockBackorder, Stockout, World
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,3 +153,151 @@ def stockout_rows(world: World) -> list[Row]:
         for episode in world.stockout_history
         if episode.exported
     ]
+
+
+PLAN_DAYS = 14
+
+
+@dataclass(frozen=True)
+class Replenishment:
+    config: WorldConfig
+    skus: Mapping[int, Sku]
+    dcs: Mapping[int, str]
+    periods: Mapping[tuple[int, int], list[tuple[date, date, int, int]]]
+    launch_cover: Mapping[tuple[int, int], float]
+
+    @classmethod
+    def of(cls, config: WorldConfig, stories: StoriesConfig, skus: Sequence[Sku]) -> "Replenishment":
+        dcs = {row_id("site", code=code): code for code in config.sites.dcs}
+        anomaly = stories.anomaly("A-3")
+        periods = {
+            (sku.sku_id, dc): stock_policy_periods(sku, code, config, anomaly)
+            for sku in skus
+            for dc, code in dcs.items()
+        }
+        launch = stories.anomaly("A-2")
+        params = launch.parameters
+        launch_cover = {
+            (sku.sku_id, dc): 7 * float(params["initial_cover_weeks"])
+            for sku in skus
+            for dc, code in dcs.items()
+            if launch.enabled
+            and (sku.code, sku.launched_on, code) == (params["sku"], params["launched_on"], params["dc"])
+        }
+        return cls(config, {sku.sku_id: sku for sku in skus}, dcs, periods, launch_cover)
+
+    def cover(self, key: tuple[int, int], day: date) -> tuple[int, int] | None:
+        return next(((low, high) for first, last, low, high in self.periods[key] if first <= day <= last), None)
+
+
+def plan_weights(day: date) -> tuple[tuple[date, float], ...]:
+    start = day + timedelta(days=1)
+    end = month_end(start)
+    days = min(PLAN_DAYS, (end - start).days + 1)
+    weights = [(start.replace(day=1), days / end.day)]
+    if days < PLAN_DAYS:
+        next_month = end + timedelta(days=1)
+        weights.append((next_month, (PLAN_DAYS - days) / month_end(next_month).day))
+    return tuple(weights)
+
+
+def fortnight_plan(world: World, key: tuple[int, int], weights: Sequence[tuple[date, float]]) -> float:
+    return sum(world.stock_plan.get(month, {}).get(key, 0.0) * fraction for month, fraction in weights)
+
+
+def launch_stock(world: World, terms: Replenishment, day: date, *, write: bool = True) -> list[Row]:
+    """Place opening stock for a newly listed SKU and record the introduction in the ledger."""
+    movements = []
+    weights = plan_weights(day)
+    for key in terms.periods:
+        sku, dc = key
+        if terms.skus[sku].launched_on != day or key in world.stock:
+            continue
+        cover = terms.cover(key, day)
+        if cover is None:
+            continue
+        days = terms.launch_cover.get(key, sum(cover) / 2)
+        cases = ceil(fortnight_plan(world, key, weights) * days / PLAN_DAYS)
+        world.stock[key] = Stock(cases)
+        if cases and write:
+            movements.append(movement(day, sku, dc, "receipt", cases, "sku", sku))
+    return movements
+
+
+def reorder_if_monday(world: World, terms: Replenishment, day: date, *, write: bool = True) -> None:
+    """Group the stock below minimum into one PO per factory and DC."""
+    if day.weekday() != 0:
+        return
+    standard = world.standard_list
+    if standard is None or not standard.valid_from <= day <= standard.valid_to:
+        raise ValueError(f"missing purchase price list on {day}")
+    rules = terms.config.suppliers
+    items: defaultdict[tuple[str, int], list[PurchaseLine]] = defaultdict(list)
+    weights = plan_weights(day)
+    for key, stock in world.stock.items():
+        sku, dc = key
+        cover = terms.cover(key, day)
+        if cover is None:
+            continue
+        planned = fortnight_plan(world, key, weights)
+        rate = planned / PLAN_DAYS
+        projected = stock.on_hand - stock.reserved + stock.in_transit - planned
+        minimum, maximum = cover
+        if rate <= 0 or projected >= rate * minimum:
+            continue
+        amount = rate * maximum - projected
+        product = terms.skus[sku]
+        price = standard.prices[sku].purchase_case
+        if price is None:
+            raise ValueError(f"missing purchase price for {product.code} on {day}")
+        sourcing = product.suppliers or (rules.fallback,)
+        suppliers = (
+            ((code, float(rules.coffee_split[code])) for code in sourcing)
+            if len(sourcing) > 1
+            else ((sourcing[0], 1.0),)
+        )
+        for supplier, share in suppliers:
+            pallet = rules.min_lot_cases[supplier]
+            cases = ceil(amount * share / pallet) * pallet
+            items[supplier, dc].append(PurchaseLine(sku, product.code, cases, price))
+            stock.in_transit += cases
+    for (supplier, dc), lines in items.items():
+        number = f"NO-{day:%Y%m%d}-{supplier}-{terms.dcs[dc]}"
+        due = day
+        for _ in range(rules.lead_time_days[supplier]):
+            due = next_working_day(due)
+        po_id = row_id("purchase_order", po_no=number)
+        world.purchase_orders[po_id] = Purchase(number, supplier, dc, day, due, tuple(lines), write)
+
+
+def purchase_rows(world: World) -> tuple[list[Row], list[Row]]:
+    orders: list[Row] = []
+    lines: list[Row] = []
+    for po_id, purchase in world.purchase_orders.items():
+        if not purchase.exported:
+            continue
+        orders.append(
+            row(
+                "purchase_order",
+                purchase_order_id=po_id,
+                po_no=purchase.number,
+                supplier_entity_id=row_id("legal_entity", code=purchase.supplier),
+                dc_site_id=purchase.dc_site_id,
+                ordered_on=purchase.ordered_on,
+                requested_on=purchase.requested_on,
+                status="received" if purchase.received else "open",
+                raised_by="buyer",
+            )
+        )
+        lines.extend(
+            row(
+                "purchase_order_line",
+                purchase_order_line_id=row_id("purchase_order_line", po_no=purchase.number, sku=line.sku_code),
+                purchase_order_id=po_id,
+                sku_id=line.sku_id,
+                qty_cases=line.cases,
+                purchase_price_case=line.price_case,
+            )
+            for line in purchase.lines
+        )
+    return orders, lines

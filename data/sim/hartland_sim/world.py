@@ -192,6 +192,26 @@ class StockBackorder:
     exported_order: bool
 
 
+@dataclass(frozen=True)
+class PurchaseLine:
+    sku_id: int
+    sku_code: str
+    cases: int
+    price_case: float
+
+
+@dataclass
+class Purchase:
+    number: str
+    supplier: str
+    dc_site_id: int
+    ordered_on: date
+    requested_on: date
+    lines: tuple[PurchaseLine, ...]
+    exported: bool
+    received: bool = False
+
+
 @dataclass
 class Budget:
     """A rep's or KAM's discount budget for a quarter (`discount_budget`). `reserved` is what the quarter's agreements
@@ -365,6 +385,8 @@ class World:
     stockouts: dict[tuple[int, int], Stockout] = field(default_factory=dict)  # open episodes
     stockout_history: list[Stockout] = field(default_factory=list)
     stock_backorders: dict[date, list[StockBackorder]] = field(default_factory=dict)
+    stock_plan: dict[date, dict[tuple[int, int], float]] = field(default_factory=dict)
+    purchase_orders: dict[int, Purchase] = field(default_factory=dict)
     budgets: dict[tuple[int, date], Budget] = field(default_factory=dict)  # (employee_id, the quarter's first day)
     # Filled by the loop's stages; their item types arrive with them.
     open_orders: dict[int, object] = field(default_factory=dict)  # S1.4

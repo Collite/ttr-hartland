@@ -4,9 +4,18 @@ from datetime import date, timedelta
 import pytest
 
 from hartland_sim.config import StoriesConfig, WorldConfig
-from hartland_sim.loop.supply import PickLine, PickOrder, pick_day, stockout_rows
+from hartland_sim.ids import row_id
+from hartland_sim.loop.supply import (
+    PickLine,
+    PickOrder,
+    Replenishment,
+    launch_stock,
+    pick_day,
+    reorder_if_monday,
+    stockout_rows,
+)
 from hartland_sim.setup import portfolio
-from hartland_sim.setup.policies import stock_policy_periods
+from hartland_sim.setup.policies import price_lists, stock_policy_periods
 from hartland_sim.setup.rows import tables
 from hartland_sim.world import Stock, World
 
@@ -105,3 +114,46 @@ def test_a3_policy_only_lowers_the_configured_sku_dc_and_year() -> None:
     assert stock_policy_periods(sku, dc, world, stories.null().anomaly("A-3")) == [
         (sku.launched_on, sku.last_day, 10, 35)
     ]
+
+
+def test_monday_reorder_subtracts_the_fortnight_and_splits_coffee_by_supplier() -> None:
+    config, stories = WorldConfig.load(), StoriesConfig.load()
+    products = portfolio.build(tables(), config, stories)
+    sku = products.sku(stories.anomaly("A-3").parameters["sku"])
+    policy = Replenishment.of(config, stories, [sku])
+    day = date(2023, 1, 2)
+    dc = row_id("site", code="DC-JIRNY")
+    key = sku.sku_id, dc
+    state = World(day, stock={key: Stock(90)})
+    state.standard_list, _ = price_lists(config, products)
+    state.stock_plan[day.replace(day=1)] = {key: 310.0}
+
+    reorder_if_monday(state, policy, day + timedelta(days=1))
+    assert state.purchase_orders == {}
+    reorder_if_monday(state, policy, day)
+
+    kolin, hodonin = state.purchase_orders.values()
+    assert (kolin.supplier, hodonin.supplier) == ("HKO", "HHO")
+    assert [purchase.lines[0].cases for purchase in (kolin, hodonin)] == [240, 160]
+    assert kolin.lines[0].price_case == state.standard_list.prices[sku.sku_id].purchase_case
+    assert state.stock[key].in_transit == 400
+    reorder_if_monday(state, policy, day + timedelta(days=7))
+    assert len(state.purchase_orders) == 2
+
+
+def test_a2_initial_cover_comes_from_the_launch_fixture() -> None:
+    config, stories = WorldConfig.load(), StoriesConfig.load()
+    params = stories.anomaly("A-2").parameters
+    sku = portfolio.build(tables(), config, stories).sku(params["sku"])
+    day = sku.launched_on
+    modrice, jirny = (row_id("site", code=code) for code in (params["dc"], "DC-JIRNY"))
+    plans = {day: {(sku.sku_id, dc): 300.0 for dc in (modrice, jirny)}}
+    story = World(day, stock_plan=plans)
+    null = World(day, stock_plan=plans)
+
+    launch_stock(story, Replenishment.of(config, stories, [sku]), day)
+    launch_stock(null, Replenishment.of(config, stories.null(), [sku]), day)
+
+    assert story.stock[sku.sku_id, modrice].on_hand == 420
+    assert story.stock[sku.sku_id, jirny].on_hand == 225
+    assert null.stock[sku.sku_id, modrice].on_hand == 225
