@@ -40,7 +40,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, get_args
 
 import numpy as np
@@ -67,7 +67,7 @@ from hartland_sim.loop.pricing import (
     running,
 )
 from hartland_sim.loop.prompts import Watch, bought
-from hartland_sim.loop.supply import inbound_cost_case
+from hartland_sim.loop.supply import PickLine, PickOrder, inbound_cost_case
 from hartland_sim.loop.warmup import Output
 from hartland_sim.rng import uniforms
 from hartland_sim.setup.customers import terms
@@ -292,6 +292,28 @@ def asks(world: World, desk: Desk, day: date) -> list[Agreement | Refusal]:
     return out
 
 
+def pick_order(world: World, desk: Desk, event: BasketReady, order: Order, number: str) -> PickOrder:
+    demand = world.demand
+    assert demand is not None
+    point = desk.rules.points[event.delivery_point_id]
+    dc = desk.dcs[demand.spots[point].region]
+    retry_on = event.day + timedelta(days=int(demand.cycle[point]))
+    if order.head is None:
+        line_ids = [business_id("sales_order_line", f"{number}{SEPARATOR}{n}") for n in range(1, len(order.priced) + 1)]
+    else:
+        line_ids = [line["sales_order_line_id"] for line in order.lines]
+    return PickOrder(
+        event.delivery_point_id,
+        dc,
+        True,
+        tuple(
+            PickLine(line_id, line.sku_id, line.cases, retryable=not line.is_free_goods)
+            for line_id, line in zip(line_ids, order.priced, strict=True)
+        ),
+        retry_on,
+    )
+
+
 @dataclass
 class Day:
     """What a day's orders did: the orders and lines made, the asks' answers."""
@@ -301,6 +323,7 @@ class Day:
     granted: int = 0
     refused: Counter[str] = field(default_factory=Counter)  # by `Refusal.reason`
     held: Counter[str] = field(default_factory=Counter)  # the held orders by `hold_reason`
+    picks: list[PickOrder] = field(default_factory=list)
 
 
 def step(world: World, desk: Desk, day: date, events: Sequence[BasketReady], output: Output) -> Day:
@@ -339,6 +362,8 @@ def step(world: World, desk: Desk, day: date, events: Sequence[BasketReady], out
             heads.append(made.head)
         lines += made.lines
         discounts += made.discounts
+        if made.status == "released":
+            done.picks.append(pick_order(world, desk, event, made, order_no(customer.code, day, n)))
         if made.status == "held" and made.hold_reason:
             done.held[made.hold_reason] += 1
     done.orders = len(events)
