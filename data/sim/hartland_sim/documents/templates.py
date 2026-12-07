@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
+from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 
@@ -16,6 +19,7 @@ from hartland_sim.config import DATA_DIR, ConfigError, build, read_yaml, validat
 TEMPLATE_DIR = DATA_DIR / "reference" / "templates"
 LETTERS = frozenset({"return_request", "complaint"})
 _ENV = Environment(undefined=StrictUndefined, keep_trailing_newline=True, autoescape=False)
+_MARK = re.compile(r"\x00([0-9]+)\x00")
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,25 @@ class _Definition:
     body: str
     slots: Mapping[str, str]
     injectors: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SlotSpan:
+    slot: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class GoldenDelta:
+    spans: tuple[SlotSpan, ...]
+    extra_complaints: tuple[Mapping[str, object], ...] = ()
+
+
+@dataclass(frozen=True)
+class Draft:
+    text: str
+    golden: GoldenDelta
 
 
 @dataclass(frozen=True)
@@ -63,6 +86,103 @@ class Template:
 
     def render_slots(self, values: Mapping[str, str]) -> str:
         return self._compiled.render(values)
+
+    def draft(self, fact: Mapping[str, object]) -> Draft:
+        """Record where a named slot occurs, even when two slots have the same surface."""
+        values = self.values(fact)
+        names = tuple(values)
+        marked = self.render_slots({name: f"\x00{i}\x00" for i, name in enumerate(names)})
+        parts: list[str] = []
+        spans: list[SlotSpan] = []
+        end = length = 0
+        for mark in _MARK.finditer(marked):
+            slot = names[int(mark[1])]
+            prefix, value = marked[end : mark.start()], values[slot]
+            parts.extend((prefix, value))
+            start = length + len(prefix)
+            length = start + len(value)
+            spans.append(SlotSpan(slot, start, length))
+            end = mark.end()
+        parts.append(marked[end:])
+        text = "".join(parts)
+        if text != self.render_slots(values):
+            raise ConfigError(f"{self.source.name}: document slots need plain interpolation to track their spans")
+        return Draft(text, GoldenDelta(tuple(spans)))
+
+
+@dataclass(frozen=True)
+class InvoiceReference:
+    number: str
+    customer_id: int
+    issued_on: date
+
+
+@dataclass(frozen=True)
+class ExtraComplaint:
+    text: str
+    payload: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class InjectionContext:
+    sku_nickname: str | None = None
+    invoice: InvoiceReference | None = None
+    nearby_invoices: tuple[InvoiceReference, ...] = ()
+    extra_complaint: ExtraComplaint | None = None
+
+
+class Injector(StrEnum):
+    MISSING_INVOICE = "missing_invoice_number"
+    SKU_NICKNAME = "nickname_for_sku"
+    TWO_COMPLAINTS = "two_complaints_in_one_letter"
+    WRONG_INVOICE = "wrong_invoice_number"
+
+    def apply(self, draft: Draft, context: InjectionContext, rng: Generator) -> Draft:
+        """Edit displayed text and mention spans while keeping the original fact available to the golden writer."""
+        match self:
+            case Injector.MISSING_INVOICE:
+                return _replace_slot(draft, "invoice", "neuvedeno", keep_mention=False)
+            case Injector.SKU_NICKNAME:
+                return _replace_slot(draft, "sku", context.sku_nickname) if context.sku_nickname else draft
+            case Injector.TWO_COMPLAINTS:
+                extra = context.extra_complaint
+                if extra is None:
+                    return draft
+                golden = replace(draft.golden, extra_complaints=(*draft.golden.extra_complaints, extra.payload))
+                separator = "\n" if draft.text.endswith("\n") else "\n\n"
+                return Draft(f"{draft.text}{separator}Ještě jedna stížnost. {extra.text}\n", golden)
+            case Injector.WRONG_INVOICE:
+                invoice = context.invoice
+                if invoice is None:
+                    return draft
+                eligible = sorted(
+                    {
+                        other.number
+                        for other in context.nearby_invoices
+                        if other.customer_id == invoice.customer_id
+                        and other.number != invoice.number
+                        and abs((other.issued_on - invoice.issued_on).days) <= 7
+                    }
+                )
+                if not eligible:
+                    return draft
+                return _replace_slot(draft, "invoice", eligible[int(rng.integers(len(eligible)))], keep_mention=False)
+
+
+def _replace_slot(draft: Draft, slot: str, replacement: str, *, keep_mention: bool = True) -> Draft:
+    parts, spans = [], []
+    end = offset = 0
+    for span in draft.golden.spans:
+        parts.append(draft.text[end : span.start])
+        start = span.start + offset
+        value = replacement if span.slot == slot else draft.text[span.start : span.end]
+        parts.append(value)
+        if span.slot != slot or keep_mention:
+            spans.append(SlotSpan(span.slot, start, start + len(value)))
+        offset += len(value) - (span.end - span.start)
+        end = span.end
+    parts.append(draft.text[end:])
+    return Draft("".join(parts), replace(draft.golden, spans=tuple(spans)))
 
 
 def _load_template(path: Path, group: str) -> Template:
