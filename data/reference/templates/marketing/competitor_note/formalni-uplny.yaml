@@ -1,0 +1,12 @@
+family: competitor_note
+variant: {tone: formální, completeness: úplný}
+channel: internal
+slots:
+  name: competitor.name
+  product: competitor.product_cs
+  finding: competitor.finding_cs
+injectors: []
+body: |
+  # Záznam o nabídce konkurence
+
+  Společnost {{ name }} vystavila výrobek {{ product }}. V prodejně jsme zaznamenali následující nabídku – {{ finding }}.

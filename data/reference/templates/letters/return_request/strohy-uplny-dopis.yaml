@@ -1,0 +1,18 @@
+family: return_request
+variant: {tone: strohý, completeness: úplný}
+channel: letter
+slots:
+  customer: customer.name
+  resolution: return_request.requested_resolution_cs
+  invoice: invoice.number
+  sku: sku.name_cs
+  qty: return.qty_cases
+  reason: return.reason_cs
+  contact: document.sender_name
+injectors: [missing_invoice_number, wrong_invoice_number, nickname_for_sku]
+body: |
+  Žádost o vrácení zboží
+
+  Prodejna {{ customer }} žádá o {{ resolution }}. Faktura {{ invoice }}. Výrobek {{ sku }}. Počet kartonů {{ qty }}. Záznam závady {{ reason }}.
+
+  {{ contact }}

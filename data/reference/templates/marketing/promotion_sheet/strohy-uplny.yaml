@@ -1,0 +1,14 @@
+family: promotion_sheet
+variant: {tone: strohý, completeness: úplný}
+channel: internal
+slots:
+  code: promotion.code
+  name: promotion.name
+  start: promotion.valid_from
+  end: promotion.valid_to
+  owner: promotion.owner_name
+injectors: []
+body: |
+  # Zkrácený promoční list {{ code }}
+
+  Akce {{ name }} platí od {{ start }} do {{ end }}. Přípravu zajišťuje {{ owner }}.

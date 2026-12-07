@@ -1,0 +1,14 @@
+family: complaint
+variant: {tone: strohý, completeness: neúplný}
+channel: letter
+slots:
+  customer: customer.name
+  issue: complaint.issue_cs
+  contact: document.sender_name
+injectors: [two_complaints_in_one_letter]
+body: |
+  Stížnost prodejny {{ customer }}
+
+  Při vykládce jsme zjistili závadu. Zapsali jsme {{ issue }}. Doklad upřesníme při vyřízení.
+
+  {{ contact }}

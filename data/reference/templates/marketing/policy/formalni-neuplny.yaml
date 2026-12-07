@@ -1,0 +1,11 @@
+family: policy
+variant: {tone: formální, completeness: neúplný}
+channel: internal
+slots:
+  title: policy.title_cs
+  change: policy.change_cs
+injectors: []
+body: |
+  # Pokyn pro prodejny
+
+  {{ title }}. Vystavení upravte při nejbližší návštěvě. Platí, že {{ change }}.

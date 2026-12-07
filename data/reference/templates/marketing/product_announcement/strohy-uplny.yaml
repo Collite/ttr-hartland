@@ -1,0 +1,12 @@
+family: product_announcement
+variant: {tone: strohý, completeness: úplný}
+channel: internal
+slots:
+  name: announcement.name_cs
+  start: announcement.launch_on
+  summary: announcement.summary_cs
+injectors: []
+body: |
+  # Novinka {{ name }}
+
+  Zalistování od {{ start }}. Popis pro prodejny – {{ summary }}.

@@ -1,0 +1,11 @@
+family: campaign_brief
+variant: {tone: formální, completeness: neúplný}
+channel: internal
+slots:
+  name: campaign.name_cs
+  goal: campaign.goal_cs
+injectors: []
+body: |
+  # Připravovaná kampaň {{ name }}
+
+  Potřebujeme {{ goal }}. Prosím o předání návrhů na příští poradě.

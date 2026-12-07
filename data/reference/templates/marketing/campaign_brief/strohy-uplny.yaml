@@ -1,0 +1,12 @@
+family: campaign_brief
+variant: {tone: strohý, completeness: úplný}
+channel: internal
+slots:
+  name: campaign.name_cs
+  goal: campaign.goal_cs
+  owner: campaign.owner_name
+injectors: []
+body: |
+  # Podklady pro kampaň {{ name }}
+
+  Úkol pro obchodní tým – {{ goal }}. Dotazy vyřizuje {{ owner }}.

@@ -1,0 +1,12 @@
+family: return_request
+variant: {tone: hovorový, completeness: neúplný}
+channel: web_form
+slots:
+  sku: sku.name_cs
+  qty: return.qty_cases
+  customer: customer.name
+  contact: document.sender_name
+injectors: [nickname_for_sku]
+body: |
+  Dobrý den, potřebujeme vrátit {{ sku }}. Jde o {{ qty }} kartonů z prodejny {{ customer }}. Číslo faktury zkusím dohledat.
+  Děkuji, {{ contact }}.

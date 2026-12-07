@@ -1,0 +1,14 @@
+family: promotion_sheet
+variant: {tone: formální, completeness: neúplný}
+channel: internal
+slots:
+  name: promotion.name
+  start: promotion.valid_from
+  eligibility: promotion.eligibility_cs
+  mechanic: promotion.mechanic_cs
+  end: promotion.valid_to
+injectors: []
+body: |
+  # Přehled nabídky {{ name }}
+
+  Od {{ start }} mohou {{ eligibility }} využít mechaniku {{ mechanic }}. Nabídku uzavíráme {{ end }}.

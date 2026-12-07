@@ -1,0 +1,12 @@
+family: price_memo
+variant: {tone: formální, completeness: úplný}
+channel: internal
+slots:
+  code: price_list.code
+  start: price_list.valid_from
+  summary: price_list.summary_cs
+injectors: []
+body: |
+  # Cenové sdělení {{ code }}
+
+  Od {{ start }} vstupuje v platnost {{ summary }}. Nabídky vystavené dříve vyřiďte podle jejich platnosti.

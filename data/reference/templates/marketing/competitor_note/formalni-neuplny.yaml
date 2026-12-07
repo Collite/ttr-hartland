@@ -1,0 +1,11 @@
+family: competitor_note
+variant: {tone: formální, completeness: neúplný}
+channel: internal
+slots:
+  product: competitor.product_cs
+  finding: competitor.finding_cs
+injectors: []
+body: |
+  # Podnět z návštěvy prodejny
+
+  U konkurenčního výrobku {{ product }} jsme si všimli nabídky – {{ finding }}.

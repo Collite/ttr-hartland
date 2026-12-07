@@ -1,0 +1,17 @@
+family: complaint
+variant: {tone: strohý, completeness: úplný}
+channel: letter
+slots:
+  customer: customer.name
+  invoice: invoice.number
+  sku: sku.name_cs
+  issue: complaint.issue_cs
+  action: complaint.requested_action_cs
+  contact: document.sender_name
+injectors: [missing_invoice_number, wrong_invoice_number, nickname_for_sku, two_complaints_in_one_letter]
+body: |
+  Stížnost k dodávce
+
+  Prodejna {{ customer }}. Faktura {{ invoice }}. Výrobek {{ sku }}. Závada {{ issue }}. Žádáme o {{ action }}.
+
+  Vyřizuje {{ contact }}

@@ -1,0 +1,11 @@
+family: product_announcement
+variant: {tone: formální, completeness: neúplný}
+channel: internal
+slots:
+  name: announcement.name_cs
+  summary: announcement.summary_cs
+injectors: []
+body: |
+  # Informace pro obchodní tým
+
+  Výrobek {{ name }} nabídněte prodejnám při příští návštěvě. Jde o {{ summary }}.
