@@ -310,6 +310,27 @@ def _load_documents_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cluster", metavar="NAME", help="post to that cluster's DocWH (default: the local one)")
 
 
+def _documents_check_arguments(parser: argparse.ArgumentParser) -> None:
+    from hartland_sim.config import DATA_DIR
+
+    parser.add_argument("--dir", type=Path, default=DATA_DIR / "documents", help="the document corpus directory")
+    parser.add_argument(
+        "--registry", type=Path, default=DATA_DIR / "build" / "documents" / "document.csv", help="the registry CSV"
+    )
+
+
+def documents_check(args: argparse.Namespace) -> int:
+    from hartland_sim.checks.documents import check
+
+    try:
+        report = check(args.dir, args.registry)
+    except (OSError, ValueError, AssertionError) as error:
+        print(f"hartland-sim documents-check: {error}", file=sys.stderr)
+        return 1
+    print(f"hartland-sim documents-check: {report.files} files, {report.size:,} bytes, {report.sampled} Czech samples")
+    return 0
+
+
 def _h_l_run_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("cluster", metavar="CLUSTER", help="the cluster whose Golem answers the corpus")
 
@@ -350,6 +371,9 @@ VERBS: dict[str, Verb] = {
     "recon": Verb("the invariants + the R0/R1 diff", "G5 S5.1"),
     "load-documents": Verb(
         "data/documents/ → the DocWH, with the registry's metadata", "DOC.3", _load_documents_arguments
+    ),
+    "documents-check": Verb(
+        "verify document hashes, size and Czech text", "DOC.1", _documents_check_arguments, documents_check
     ),
     "docwh-slice-check": Verb("the DX slice validates against run-set/docwh/schemas/", "DOC.3"),
     "h-l-sql": Verb("the twelve H-L questions as hand SQL, against the expected rows", "G5 S5.4"),

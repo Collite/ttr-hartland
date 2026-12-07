@@ -20,6 +20,7 @@ CONTRACT_VERBS = {
     "stories-check",
     "recon",
     "load-documents",
+    "documents-check",
     "docwh-slice-check",
     "h-l-sql",
     "h-l-run",
@@ -67,7 +68,7 @@ PENDING = sorted(name for name, verb in VERBS.items() if verb.handler is pending
 
 
 def test_the_landed_verbs_are_no_longer_pending() -> None:
-    landed = {"reference-check", "osm-extract", "ddl", "stories-check", "build-world", "prolong"}
+    landed = {"reference-check", "osm-extract", "ddl", "stories-check", "build-world", "prolong", "documents-check"}
     assert set(VERBS) - set(PENDING) == landed
 
 
