@@ -1,8 +1,10 @@
 from dataclasses import replace
 from datetime import date, timedelta
 
+import pandas as pd
 import pytest
 
+from hartland_sim.checks.recon import stock_issues
 from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.ids import row_id
 from hartland_sim.loop import supply
@@ -216,3 +218,29 @@ def test_split_receipts_tie_to_purchased_cases_and_allocate_inbound_cost() -> No
     expected = round(sum(rows["inbound_transport"][0]["cost"] for rows in (first, last)) / 41, 2)
     assert supply.inbound_cost_case(world, date(2024, 2, 1), SKU, DC) == expected > 0
     assert supply.inbound_cost_case(world, day, SKU, DC) == 0
+
+
+def test_stock_roll_records_plan_cover_and_reconciles_every_movement() -> None:
+    config, stories = WorldConfig.load(), StoriesConfig.load()
+    sku = portfolio.build(tables(), config, stories).sku(stories.anomaly("A-3").parameters["sku"])
+    terms = Replenishment.of(config, stories, [sku])
+    day = date(2024, 1, 24)
+    dc = row_id("site", code="DC-JIRNY")
+    key = sku.sku_id, dc
+    state = World(day, stock={key: Stock(20, reserved=3, in_transit=300)})
+    opening = {key: 20.0}
+    state.stock_plan = {date(2024, 1, 1): {key: 31}, date(2024, 2, 1): {key: 58}}
+    orders = [PickOrder(31, dc, True, (PickLine(1, sku.sku_id, 8),))]
+
+    picks = pick_day(state, day, orders)
+    (snapshot,) = supply.roll_stock_day(state, terms, day)
+
+    assert snapshot["on_hand_cases"] == 12
+    assert snapshot["days_cover"] == 8
+    assert snapshot["reserved_cases"] == 3
+    assert snapshot["in_transit_cases"] == 300
+    assert snapshot["below_min"] and not snapshot["above_max"]
+    snapshots, movements = pd.DataFrame([snapshot]), pd.DataFrame(picks.movements)
+    assert stock_issues(snapshots, movements, opening).empty
+    snapshots.loc[0, "on_hand_cases"] = 11
+    assert len(stock_issues(snapshots, movements, opening)) == 1

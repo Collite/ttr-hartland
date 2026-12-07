@@ -454,3 +454,28 @@ def inbound_cost_case(world: World, day: date, sku: int, dc: int) -> float:
     last_month = add_months(day.replace(day=1), -1)
     account = world.inbound_monthly.get((last_month, sku, dc))
     return round(account.cost / account.cases, 2) if account and account.cases else 0.0
+
+
+def roll_stock_day(world: World, terms: Replenishment, day: date) -> list[Row]:
+    weights = plan_weights(day)
+    snapshots = []
+    for key, stock in world.stock.items():
+        sku, dc = key
+        rate = fortnight_plan(world, key, weights) / PLAN_DAYS
+        cover = stock.on_hand / rate if rate else None
+        policy = terms.cover(key, day)
+        snapshots.append(
+            row(
+                "stock_day",
+                sku_id=sku,
+                dc_site_id=dc,
+                day=day,
+                on_hand_cases=stock.on_hand,
+                reserved_cases=stock.reserved,
+                in_transit_cases=stock.in_transit,
+                days_cover=min(cover, 999999.9) if cover is not None else None,
+                below_min=cover is not None and policy is not None and cover < policy[0],
+                above_max=cover is not None and policy is not None and cover > policy[1],
+            )
+        )
+    return snapshots
