@@ -45,7 +45,9 @@ class DocumentFact:
     def sender_address(self) -> str | None:
         if self.sender_email is not None or self.sender_customer_id is None:
             return self.sender_email
-        return f"zakaznik{self.sender_customer_id}@example.test"
+        key = f"hartland-document-sender/{self.sender_customer_id}".encode()
+        alias = hashlib.sha256(key).hexdigest()[:16]
+        return f"zakaznik-{alias}@example.test"
 
 
 @dataclass(frozen=True)

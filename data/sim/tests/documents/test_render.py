@@ -54,7 +54,8 @@ def test_a_return_renders_to_each_channel_with_stable_bytes(
         assert rendered.golden.payload == return_fact.payload
         if extension == "eml":
             message = BytesParser(policy=policy.default).parsebytes(raw)
-            assert str(message["From"]) == "Jana Malá <zakaznik101@example.test>"
+            assert str(message["From"]) == f"Jana Malá <{return_fact.sender_address}>"
+            assert "zakaznik101" not in str(message["From"])
             assert str(message["Subject"]) == return_fact.subject
             assert str(message["Date"]) == "Sun, 08 Jun 2025 09:00:00 +0000"
             assert message.get_content().replace("\r\n", "\n") == rendered.text
