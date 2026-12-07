@@ -1,9 +1,11 @@
 import csv
 import hashlib
+import shutil
 from pathlib import Path
 
 import pytest
 
+from hartland_sim import config
 from hartland_sim.checks.documents import check
 from hartland_sim.cli import main
 
@@ -27,6 +29,21 @@ def test_english_in_a_registered_file_is_reported_by_the_cli(
     assert main(["documents-check", "--dir", str(root), "--registry", str(registry)]) == 1
     error = capsys.readouterr().err
     assert name in error and "English words" in error
+
+
+def test_default_ci_command_checks_a_registered_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "documents"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "corpus", root)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    assert main(["documents-check"]) == 0
+    assert "1 file" in capsys.readouterr().out
+    name = "2025/06/DOC-2025-000001.md"
+    (root / name).write_text("Dear customer, this is a letter about your order.", encoding="utf-8")
+    _index(root / "document.csv", root, [name])
+    assert main(["documents-check"]) == 1
+    assert name in (error := capsys.readouterr().err) and "English words" in error
 
 
 def test_every_file_is_hashed_and_5_percent_is_sampled(tmp_path: Path) -> None:

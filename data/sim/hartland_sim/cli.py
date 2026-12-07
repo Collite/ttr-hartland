@@ -315,7 +315,7 @@ def _documents_check_arguments(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument("--dir", type=Path, default=DATA_DIR / "documents", help="the document corpus directory")
     parser.add_argument(
-        "--registry", type=Path, default=DATA_DIR / "build" / "documents" / "document.csv", help="the registry CSV"
+        "--registry", type=Path, default=DATA_DIR / "documents" / "document.csv", help="the corpus registry CSV"
     )
 
 
@@ -327,7 +327,11 @@ def documents_check(args: argparse.Namespace) -> int:
     except (OSError, ValueError, AssertionError) as error:
         print(f"hartland-sim documents-check: {error}", file=sys.stderr)
         return 1
-    print(f"hartland-sim documents-check: {report.files} files, {report.size:,} bytes, {report.sampled} Czech samples")
+    names = "file" if report.files == 1 else "files"
+    samples = "sample" if report.sampled == 1 else "samples"
+    print(
+        f"hartland-sim documents-check: {report.files} {names}, {report.size:,} bytes, {report.sampled} Czech {samples}"
+    )
     return 0
 
 

@@ -26,6 +26,16 @@ class EntityRef:
     id: int
 
 
+@dataclass(frozen=True)
+class LinkedSpan:
+    entity: EntityRef
+    start: int
+    end: int
+
+    def shifted(self, offset: int) -> LinkedSpan:
+        return LinkedSpan(self.entity, self.start + offset, self.end + offset)
+
+
 @cache
 def golden_validator(family: str) -> Draft202012Validator:
     schema = json.loads((SCHEMA_DIR / f"{family}.schema.json").read_text(encoding="utf-8"))
@@ -59,18 +69,20 @@ def document_rows(rendered: Rendered) -> tuple[Row, Row | None]:
     if rendered.family == "complaint":
         payload = {"complaints": [payload, *(dict(extra) for extra in truth.delta.extra_complaints)]}
     golden_validator(rendered.family).validate(payload)
-    mentions = []
+    linked = list(truth.delta.extra_mentions)
     for span in truth.delta.spans:
         entity = fact.entities.get(truth.slots[span.slot])
         if entity is not None and span.start < span.end:
-            mentions.append(
-                {
-                    "span": [span.start, span.end],
-                    "text": rendered.text[span.start : span.end],
-                    "entity": entity.entity,
-                    "id": entity.id,
-                }
-            )
+            linked.append(LinkedSpan(entity, span.start, span.end))
+    mentions = [
+        {
+            "span": [span.start, span.end],
+            "text": rendered.text[span.start : span.end],
+            "entity": span.entity.entity,
+            "id": span.entity.id,
+        }
+        for span in sorted(linked, key=lambda span: (span.start, span.end))
+    ]
     return registry, row(
         "document_golden", document_id=document_id, schema=rendered.family, payload=payload, mentions=mentions
     )

@@ -14,6 +14,7 @@ from jinja2 import Environment, StrictUndefined, TemplateError, meta
 from jinja2 import Template as JinjaTemplate
 
 from hartland_sim.config import DATA_DIR, ConfigError, build, read_yaml, validate
+from hartland_sim.documents.golden import LinkedSpan
 from hartland_sim.rng import Generator
 
 TEMPLATE_DIR = DATA_DIR / "reference" / "templates"
@@ -49,6 +50,7 @@ class SlotSpan:
 class GoldenDelta:
     spans: tuple[SlotSpan, ...]
     extra_complaints: tuple[Mapping[str, object], ...] = ()
+    extra_mentions: tuple[LinkedSpan, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -67,18 +69,17 @@ class Template:
     injectors: tuple[str, ...]
     _compiled: JinjaTemplate
 
+    def accepts(self, fact: Mapping[str, object]) -> bool:
+        return all(_scalar_at(fact, path) is not None for path in self.slots.values())
+
     def values(self, fact: Mapping[str, object]) -> dict[str, str]:
         """Resolve each dotted source against the fact and its supplied joins."""
         values = {}
         for name, path in self.slots.items():
-            value: object = fact
-            for part in path.split("."):
-                if not isinstance(value, Mapping) or part not in value:
-                    raise ConfigError(f"{self.source.name}: missing slot {name} at {path}")
-                value = value[part]
-            if value is None or isinstance(value, Mapping | list | tuple):
-                raise ConfigError(f"{self.source.name}: slot {name} at {path} needs a scalar value")
-            values[name] = str(value)
+            value = _scalar_at(fact, path)
+            if value is None:
+                raise ConfigError(f"{self.source.name}: missing scalar slot {name} at {path}")
+            values[name] = value
         return values
 
     def render(self, fact: Mapping[str, object]) -> str:
@@ -110,6 +111,15 @@ class Template:
         return Draft(text, GoldenDelta(tuple(spans)))
 
 
+def _scalar_at(fact: Mapping[str, object], path: str) -> str | None:
+    value: object = fact
+    for part in path.split("."):
+        if not isinstance(value, Mapping) or part not in value:
+            return None
+        value = value[part]
+    return None if value is None or isinstance(value, Mapping | list | tuple) else str(value)
+
+
 @dataclass(frozen=True)
 class InvoiceReference:
     number: str
@@ -119,8 +129,15 @@ class InvoiceReference:
 
 @dataclass(frozen=True)
 class ExtraComplaint:
+    """The additional complaint's text and truth, with mention offsets relative to this text."""
+
     text: str
     payload: Mapping[str, object]
+    mentions: tuple[LinkedSpan, ...] = ()
+
+    def __post_init__(self) -> None:
+        if any(not 0 <= span.start < span.end <= len(self.text) for span in self.mentions):
+            raise ValueError("a second complaint's mention lies outside its text")
 
 
 @dataclass(frozen=True)
@@ -148,9 +165,15 @@ class Injector(StrEnum):
                 extra = context.extra_complaint
                 if extra is None:
                     return draft
-                golden = replace(draft.golden, extra_complaints=(*draft.golden.extra_complaints, extra.payload))
                 separator = "\n" if draft.text.endswith("\n") else "\n\n"
-                return Draft(f"{draft.text}{separator}Ještě jedna stížnost. {extra.text}\n", golden)
+                lead = f"{draft.text}{separator}Ještě jedna stížnost. "
+                mentions = tuple(span.shifted(len(lead)) for span in extra.mentions)
+                golden = replace(
+                    draft.golden,
+                    extra_complaints=(*draft.golden.extra_complaints, extra.payload),
+                    extra_mentions=(*draft.golden.extra_mentions, *mentions),
+                )
+                return Draft(f"{lead}{extra.text}\n", golden)
             case Injector.WRONG_INVOICE:
                 invoice = context.invoice
                 if invoice is None:
@@ -182,7 +205,8 @@ def _replace_slot(draft: Draft, slot: str, replacement: str, *, keep_mention: bo
         offset += len(value) - (span.end - span.start)
         end = span.end
     parts.append(draft.text[end:])
-    return Draft("".join(parts), replace(draft.golden, spans=tuple(spans)))
+    extra = tuple(span.shifted(offset) for span in draft.golden.extra_mentions)
+    return Draft("".join(parts), replace(draft.golden, spans=tuple(spans), extra_mentions=extra))
 
 
 def _load_template(path: Path, group: str) -> Template:
@@ -220,11 +244,17 @@ class TemplateLibrary:
             raise ConfigError(f"{root}: no document templates")
         return cls(MappingProxyType({family: tuple(templates) for family, templates in grouped.items()}))
 
-    def pick(self, family: str, rng: Generator, *, channel: str | None = None) -> Template:
+    def pick(
+        self, family: str, rng: Generator, *, channel: str | None = None, fact: Mapping[str, object] | None = None
+    ) -> Template:
         """Pick in path order using a caller-owned draw from the `letter` stream."""
-        choices = self.templates.get(family, ())
-        if channel is not None:
-            choices = tuple(template for template in choices if template.channel == channel)
+        choices = tuple(
+            template
+            for template in self.templates.get(family, ())
+            if (channel is None or template.channel == channel) and (fact is None or template.accepts(fact))
+        )
         if not choices:
-            raise ConfigError(f"no document template for {family!r} in channel {channel!r}")
+            raise ConfigError(
+                f"no document template for {family!r} in channel {channel!r} with the available fact slots"
+            )
         return choices[int(rng.integers(len(choices)))]

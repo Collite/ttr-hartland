@@ -6,10 +6,12 @@ from datetime import UTC, date, datetime
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
+from threading import Event
 
 import pytest
 
 from hartland_sim.checks.czech import assert_czech
+from hartland_sim.documents import render as render_module
 from hartland_sim.documents.render import DocumentFact, Renderer
 from hartland_sim.documents.templates import (
     ExtraComplaint,
@@ -19,7 +21,7 @@ from hartland_sim.documents.templates import (
     TemplateLibrary,
 )
 from hartland_sim.rng import rng
-from hartland_sim.world import World
+from hartland_sim.world import Checkpoint, World
 
 
 @pytest.fixture
@@ -81,17 +83,41 @@ def test_existing_file_leaves_world_counter_unchanged(tmp_path: Path, return_fac
     assert path.read_text(encoding="utf-8") == "Původní obsah"
 
 
-def test_concurrent_channels_use_one_counter_for_the_year(tmp_path: Path, return_fact: DocumentFact) -> None:
+def test_concurrent_renderers_use_one_counter_for_the_year(
+    tmp_path: Path, return_fact: DocumentFact, monkeypatch: pytest.MonkeyPatch
+) -> None:
     world = World(date(2025, 6, 8))
-    renderer = Renderer(world, TemplateLibrary.load(), tmp_path)
+    library = TemplateLibrary.load()
+    waiting, second_started, second_at_write = Event(), Event(), Event()
+    real_write = render_module._write_once
+
+    def coordinated_write(path: Path, output: bytes) -> None:
+        if path.suffix == ".eml":
+            waiting.set()
+            assert second_started.wait(5)
+            second_at_write.wait(0.5)
+        else:
+            second_at_write.set()
+        real_write(path, output)
+
+    monkeypatch.setattr(render_module, "_write_once", coordinated_write)
 
     def render(channel: str) -> str:
+        renderer = Renderer(world, library, tmp_path)
+        if channel == "web_form":
+            second_started.set()
         return renderer.render(return_fact, "return_request", rng("letter", channel), channel=channel).code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        codes = set(pool.map(render, ("email", "web_form")))
+        first = pool.submit(render, "email")
+        assert waiting.wait(5)
+        second = pool.submit(render, "web_form")
+        codes = {first.result(), second.result()}
     assert codes == {"DOC-2025-000001", "DOC-2025-000002"}
     assert world.counters == {"DOC-2025": 2}
+    restored = Checkpoint.of(world).restore()
+    resumed = Renderer(restored, library, tmp_path).render(return_fact, "return_request", rng("letter", 3))
+    assert resumed.code == "DOC-2025-000003"
 
 
 def test_each_template_renders_with_every_admitted_injector(tmp_path: Path, return_fact: DocumentFact) -> None:

@@ -43,7 +43,10 @@ jobs:
         run: just reference-check
 
       - name: just documents-check
-        run: just documents-check
+        run: |
+          just documents-check
+          corpus=data/sim/tests/documents/fixtures/corpus
+          just documents-check --dir "$corpus" --registry "$corpus/document.csv"
 
       - name: just ddl --check
         run: just ddl --check

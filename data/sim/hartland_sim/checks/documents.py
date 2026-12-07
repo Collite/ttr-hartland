@@ -54,7 +54,7 @@ def check(root: Path, registry: Path, *, size_limit: int = MAX_BYTES) -> Report:
     size = sum(path.stat().st_size for path in paths.values())
     if size > size_limit:
         raise ValueError(f"{root}: {size:,} bytes exceed the {size_limit:,}-byte document limit")
-    rows = _index(registry) if paths or registry.is_file() else {}
+    rows = _index(registry)
     if unregistered := sorted(paths.keys() - rows.keys()):
         raise ValueError(f"{root / unregistered[0]}: missing registry row")
     if absent := sorted(rows.keys() - paths.keys()):

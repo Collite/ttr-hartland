@@ -4,7 +4,9 @@ from datetime import UTC, date, datetime
 from importlib import import_module
 from pathlib import Path
 
-from hartland_sim.documents.golden import EntityRef, document_rows
+import pytest
+
+from hartland_sim.documents.golden import EntityRef, LinkedSpan, document_rows
 from hartland_sim.documents.render import DocumentFact, Renderer
 from hartland_sim.documents.templates import ExtraComplaint, InjectionContext, Injector, TemplateLibrary
 from hartland_sim.rng import rng
@@ -79,14 +81,46 @@ def test_pdf_twin_keeps_the_logical_golden(tmp_path: Path, facts: dict[str, dict
 
 
 def test_second_complaint_is_a_second_extraction_record(tmp_path: Path, facts: dict[str, dict[str, str]]) -> None:
-    first = {"customer_id": 101, "kind": "quality", "description": "rozbité sklenice"}
-    second = {"customer_id": 101, "kind": "delivery", "description": "pozdní dodání"}
+    first = {"customer_id": 101, "kind": "quality", "description": "rozbité sklenice", "sku_id": 9}
+    second = {"customer_id": 101, "kind": "delivery", "description": "chybějící výrobek", "sku_id": 63}
+    added_sku = "Čaj s mátou"
+    added_text = f"V dalším balení chyběl {added_sku}."
+    start = added_text.index(added_sku)
+    extra = ExtraComplaint(added_text, second, (LinkedSpan(EntityRef("sku", 63), start, start + len(added_sku)),))
     fact = replace(
         _return_fact(facts),
         payload=first,
-        injections=InjectionContext(extra_complaint=ExtraComplaint("Zásilka navíc dorazila pozdě.", second)),
+        injections=InjectionContext(sku_nickname="zlatá káva", extra_complaint=extra),
     )
-    renderer = Renderer(World(date(2025, 6, 8)), TemplateLibrary.load(), tmp_path)
-    letter = renderer.render(fact, "complaint", rng("letter", 5), injectors=(Injector.TWO_COMPLAINTS,))
+    library = TemplateLibrary.load()
+    template = next(t for t in library.templates["complaint"] if t.source.name == "formalni-uplny-email.yaml")
+    renderer = Renderer(World(date(2025, 6, 8)), TemplateLibrary({"complaint": (template,)}), tmp_path)
+    letter = renderer.render(
+        fact, "complaint", rng("letter", 5), injectors=(Injector.TWO_COMPLAINTS, Injector.SKU_NICKNAME)
+    )
     assert (found := document_rows(letter)[1]) is not None
     assert found["payload"] == {"complaints": [first, second]}
+    mentions = [m for m in found["mentions"] if m["entity"] == "sku"]
+    assert [(m["id"], m["text"]) for m in mentions] == [(9, "zlatá káva"), (63, added_sku)]
+    for mention in mentions:
+        start = letter.text.index(mention["text"])
+        assert mention["span"] == [start, start + len(mention["text"])]
+
+
+@pytest.mark.parametrize("channel", ["email", "web_form"])
+def test_service_complaint_does_not_need_an_invoice_or_sku(
+    tmp_path: Path, facts: dict[str, dict[str, str]], channel: str
+) -> None:
+    fields = {name: row for name, row in facts.items() if name not in {"invoice", "sku"}}
+    fields["complaint"] = {"issue_cs": "nesprávný termín návštěvy"}
+    service = {"customer_id": 101, "kind": "service", "description": "nesprávný termín návštěvy"}
+    fact = replace(_return_fact(facts), fields=fields, payload=service)
+    renderer = Renderer(World(date(2025, 6, 8)), TemplateLibrary.load(), tmp_path)
+    letter = renderer.render(fact, "complaint", rng("letter", 15), channel=channel, injectors=())
+    record, golden = document_rows(letter)
+    assert record["channel"] == channel and record["sender_customer_id"] == 101
+    assert golden is not None and golden["payload"] == {"complaints": [service]}
+    assert [(m["entity"], m["id"], m["text"]) for m in golden["mentions"]] == [
+        ("customer", 101, "Potraviny U Lípy"),
+    ]
+    assert "nesprávný termín návštěvy" in letter.text

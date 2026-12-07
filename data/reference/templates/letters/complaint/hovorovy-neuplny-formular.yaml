@@ -4,7 +4,6 @@ channel: web_form
 slots:
   customer: customer.name
   issue: complaint.issue_cs
-  sku: sku.name_cs
-injectors: [nickname_for_sku, two_complaints_in_one_letter]
+injectors: [two_complaints_in_one_letter]
 body: |
-  Dobrý den, u dodávky pro {{ customer }} jsme našli {{ issue }}. Výrobek {{ sku }} jsme zatím nedali do regálu. Ozvěte se prosím prodejně.
+  Dobrý den, píšeme z prodejny {{ customer }}. Trápí nás {{ issue }}. Ozvěte se prosím prodejně.

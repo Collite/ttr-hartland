@@ -11,7 +11,6 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 from email.policy import SMTP
 from pathlib import Path
-from threading import Lock
 
 from hartland_sim.checks.czech import assert_czech
 from hartland_sim.config import DATA_DIR
@@ -74,7 +73,6 @@ class Renderer:
         self.world = world
         self.library = library
         self.root = root
-        self._numbering = Lock()
 
     def render(
         self,
@@ -88,7 +86,7 @@ class Renderer:
         """Draw a variant and an optional admitted error. Explicit errors also support fixture coverage."""
         if fact.received_at.utcoffset() is None:
             raise ValueError("a received timestamp must include an offset")
-        template = self.library.pick(family, rng, channel=channel)
+        template = self.library.pick(family, rng, channel=channel, fact=fact.fields)
         draft = template.draft(fact.fields)
         allowed = tuple(Injector(name) for name in template.injectors)
         if injectors is None:
@@ -106,7 +104,7 @@ class Renderer:
         format = FORMATS[template.channel]
         output = _encode(draft.text, format, fact)
         prefix = f"DOC-{fact.received_at.year:04d}"
-        with self._numbering:
+        with self.world.document_numbering_lock():
             number = self.world.counters.get(prefix, 0) + 1
             if number > 999_999:
                 raise ValueError(f"{prefix}: document numbering exhausted")

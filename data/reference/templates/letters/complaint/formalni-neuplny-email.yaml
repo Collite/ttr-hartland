@@ -3,13 +3,10 @@ variant: {tone: formální, completeness: neúplný}
 channel: email
 slots:
   customer: customer.name
-  sku: sku.name_cs
   issue: complaint.issue_cs
-  contact: document.sender_name
-injectors: [nickname_for_sku, two_complaints_in_one_letter]
+injectors: [two_complaints_in_one_letter]
 body: |
   Dobrý den,
 
-  při přejímce v prodejně {{ customer }} jsme zjistili závadu u výrobku {{ sku }}. Záznam přejímky uvádí {{ issue }}. Prosím o sdělení dalšího postupu.
-
-  {{ contact }}
+  obracím se na Vás jménem prodejny {{ customer }}. Důvodem stížnosti je {{ issue }}.
+  Prosím o sdělení dalšího postupu.

@@ -11,7 +11,8 @@
   "properties": {
     "customer_id": {
       "type": "integer",
-      "minimum": 1
+      "minimum": -9223372036854775808,
+      "maximum": 9223372036854775807
     },
     "invoice_number": {
       "type": "string",
@@ -38,7 +39,8 @@
         "properties": {
           "sku_id": {
             "type": "integer",
-            "minimum": 1
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807
           },
           "quantity": {
             "type": "number",
