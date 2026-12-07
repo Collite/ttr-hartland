@@ -5,19 +5,22 @@ import pytest
 
 from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.ids import row_id
+from hartland_sim.loop import supply
 from hartland_sim.loop.supply import (
     PickLine,
     PickOrder,
     Replenishment,
+    add_working_days,
     launch_stock,
     pick_day,
+    receipt_dates,
     reorder_if_monday,
     stockout_rows,
 )
 from hartland_sim.setup import portfolio
 from hartland_sim.setup.policies import price_lists, stock_policy_periods
 from hartland_sim.setup.rows import tables
-from hartland_sim.world import Stock, World
+from hartland_sim.world import InboundArrival, Purchase, PurchaseLine, Stock, World
 
 DAY = date(2024, 1, 2)
 SKU, DC = 11, 21
@@ -157,3 +160,59 @@ def test_a2_initial_cover_comes_from_the_launch_fixture() -> None:
     assert story.stock[sku.sku_id, modrice].on_hand == 420
     assert story.stock[sku.sku_id, jirny].on_hand == 225
     assert null.stock[sku.sku_id, modrice].on_hand == 225
+
+
+def test_receipt_reliability_uses_the_po_draw_and_late_receipts_split(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Draw:
+        def __init__(self, value: float):
+            self.value = value
+
+        def random(self) -> float:
+            return self.value
+
+        def integers(self, low: int, high: int) -> int:
+            assert (low, high) == (1, 4)
+            return 2
+
+    def draws(stream: str, po_id: int) -> Draw:
+        assert stream == "supply"
+        return Draw((po_id - 0.5) / 10)
+
+    monkeypatch.setattr(supply, "rng", draws)
+    day = date(2024, 1, 8)
+    due = add_working_days(day, 5)
+    assert due == date(2024, 1, 15)
+    schedules = [receipt_dates(po_id, due, 90) for po_id in range(1, 11)]
+    assert schedules.count((due,)) == 9
+    assert schedules[-1] == (date(2024, 1, 17), date(2024, 1, 18))
+
+
+def test_split_receipts_tie_to_purchased_cases_and_allocate_inbound_cost() -> None:
+    terms = supply.Inbound.of({DC: "DC-MODRICE"})
+    sku_code = "2931000000180"
+    day = date(2024, 1, 23)
+    tomorrow = day + timedelta(days=1)
+    inventory = {(SKU, DC): Stock(7, in_transit=41)}
+    world = World(day, stock=inventory)
+    world.purchase_orders[1] = Purchase(
+        "NO-test", "HKO", DC, day - timedelta(days=7), day, (PurchaseLine(SKU, sku_code, 41, 12.0),), True
+    )
+    world.pending_inbound = {day: [InboundArrival(1, 1)], tomorrow: [InboundArrival(1, 2)]}
+
+    first = supply.receive_due(world, terms, day)
+    assert world.stock[SKU, DC].in_transit == 21
+    assert not world.purchase_orders[1].received
+    last = supply.receive_due(world, terms, tomorrow)
+
+    assert world.stock[SKU, DC].on_hand == 48
+    assert world.stock[SKU, DC].in_transit == 0
+    assert world.purchase_orders[1].received
+    assert [rows["goods_receipt_line"][0]["qty_cases"] for rows in (first, last)] == [20, 21]
+    for received in (first, last):
+        assert received["goods_receipt"][0]["purchase_order_id"] == 1
+        trip = received["inbound_transport"][0]
+        assert received["goods_receipt"][0]["inbound_transport_id"] == trip["inbound_transport_id"]
+        assert received["stock_movement"][0]["ref_id"] == received["goods_receipt_line"][0]["goods_receipt_line_id"]
+    expected = round(sum(rows["inbound_transport"][0]["cost"] for rows in (first, last)) / 41, 2)
+    assert supply.inbound_cost_case(world, date(2024, 2, 1), SKU, DC) == expected > 0
+    assert supply.inbound_cost_case(world, day, SKU, DC) == 0

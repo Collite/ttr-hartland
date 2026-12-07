@@ -4,16 +4,27 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from math import ceil
+from math import asin, ceil, cos, radians, sin, sqrt
 
 from hartland_sim.config import StoriesConfig, WorldConfig
-from hartland_sim.dates import month_end, next_working_day
+from hartland_sim.dates import add_months, month_end, next_working_day
 from hartland_sim.ids import row_id
+from hartland_sim.io.reference import read
 from hartland_sim.loop.pricing import milli
+from hartland_sim.rng import rng
 from hartland_sim.setup.policies import stock_policy_periods
 from hartland_sim.setup.portfolio import Sku
-from hartland_sim.setup.rows import Row, row
-from hartland_sim.world import Purchase, PurchaseLine, Stock, StockBackorder, Stockout, World
+from hartland_sim.setup.rows import Row, Tables, row, tables
+from hartland_sim.world import (
+    InboundArrival,
+    InboundCost,
+    Purchase,
+    PurchaseLine,
+    Stock,
+    StockBackorder,
+    Stockout,
+    World,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,11 +274,12 @@ def reorder_if_monday(world: World, terms: Replenishment, day: date, *, write: b
             stock.in_transit += cases
     for (supplier, dc), lines in items.items():
         number = f"NO-{day:%Y%m%d}-{supplier}-{terms.dcs[dc]}"
-        due = day
-        for _ in range(rules.lead_time_days[supplier]):
-            due = next_working_day(due)
+        due = add_working_days(day, rules.lead_time_days[supplier])
         po_id = row_id("purchase_order", po_no=number)
         world.purchase_orders[po_id] = Purchase(number, supplier, dc, day, due, tuple(lines), write)
+        dates = receipt_dates(po_id, due, rules.reliability_pct[supplier])
+        for part, arrival in enumerate(dates, start=0 if len(dates) == 1 else 1):
+            world.pending_inbound.setdefault(arrival, []).append(InboundArrival(po_id, part))
 
 
 def purchase_rows(world: World) -> tuple[list[Row], list[Row]]:
@@ -301,3 +313,144 @@ def purchase_rows(world: World) -> tuple[list[Row], list[Row]]:
             for line in purchase.lines
         )
     return orders, lines
+
+
+def add_working_days(day: date, count: int) -> date:
+    for _ in range(count):
+        day = next_working_day(day)
+    return day
+
+
+def receipt_dates(po_id: int, due: date, reliability_pct: float) -> tuple[date, ...]:
+    draw = rng("supply", po_id)
+    if draw.random() < reliability_pct / 100:
+        return (due,)
+    late = add_working_days(due, int(draw.integers(1, 4)))
+    return late, next_working_day(late)
+
+
+@dataclass(frozen=True)
+class Inbound:
+    carrier_id: int
+    factory_ids: Mapping[str, int]
+    costs: Mapping[tuple[str, int], float]
+    shelf_life: Mapping[str, int]
+
+    @classmethod
+    def of(cls, dcs: Mapping[int, str]) -> "Inbound":
+        sites = read("site")
+        factories = {site["legal_entity"]: site for site in sites if site["kind"] == "factory"}
+        sites_by_code = {site["code"]: site for site in sites}
+        (carrier,) = [carrier for carrier in read("carrier") if carrier["kind"] == "inbound"]
+        rate = float(carrier["rate_per_km"])
+        return cls(
+            row_id("carrier", code=carrier["code"]),
+            {supplier: row_id("site", code=site["code"]) for supplier, site in factories.items()},
+            {
+                (supplier, dc): round(rate * distance_km(site, sites_by_code[code]), 2)
+                for supplier, site in factories.items()
+                for dc, code in dcs.items()
+            },
+            {sku["sku_code"]: sku["shelf_life_days"] for sku in read("catalogue")},
+        )
+
+
+def distance_km(origin: Row, destination: Row) -> float:
+    lat1, lat2 = radians(origin["lat"]), radians(destination["lat"])
+    delta_lon = radians(destination["lon"] - origin["lon"])
+    chord = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin(delta_lon / 2) ** 2
+    return 2 * 6371.0088 * asin(sqrt(chord))
+
+
+def _arriving_cases(cases: int, part: int) -> int:
+    if part == 1:
+        return cases // 2
+    if part == 2:
+        return cases - cases // 2
+    return cases
+
+
+def receive_due(world: World, terms: Inbound, day: date, *, write: bool = True) -> Tables:
+    arrivals = world.pending_inbound.pop(day, [])
+    output = tables()
+    trip_cases: defaultdict[tuple[str, int], int] = defaultdict(int)
+    for item in arrivals:
+        purchase = world.purchase_orders[item.po_id]
+        trip_cases[purchase.supplier, purchase.dc_site_id] += sum(
+            _arriving_cases(line.cases, item.part) for line in purchase.lines
+        )
+    trip_ids = {}
+    for item in arrivals:
+        purchase = world.purchase_orders[item.po_id]
+        purchase.received = item.part != 1
+        dc, supplier = purchase.dc_site_id, purchase.supplier
+        key = supplier, dc
+        total = trip_cases[key]
+        if not total:
+            continue
+        trip_cost = terms.costs[key]
+        written = write and purchase.exported
+        if written and key not in trip_ids:
+            factory = terms.factory_ids[supplier]
+            trip_id = trip_ids[key] = row_id("inbound_transport", from_site=factory, to_site=dc, day=day)
+            output["inbound_transport"].append(
+                row(
+                    "inbound_transport",
+                    inbound_transport_id=trip_id,
+                    carrier_id=terms.carrier_id,
+                    from_site_id=factory,
+                    to_site_id=dc,
+                    day=day,
+                    cost=trip_cost,
+                )
+            )
+        receipt_id = row_id("goods_receipt", po_no=purchase.number, received_on=day)
+        receipt_lines = []
+        for line in purchase.lines:
+            cases = _arriving_cases(line.cases, item.part)
+            if not cases:
+                continue
+            sku = line.sku_id
+            stock = world.stock[sku, dc]
+            stock.in_transit -= cases
+            stock.on_hand = (milli(stock.on_hand) + cases * 1000) / 1000
+            account = world.inbound_monthly.setdefault((day.replace(day=1), sku, dc), InboundCost())
+            account.cases += cases
+            account.cost += trip_cost * (cases / total)
+            batch = f"SAR-{day:%Y%m%d}-{supplier}-{line.sku_code}"
+            line_id = row_id("goods_receipt_line", goods_receipt=receipt_id, sku=line.sku_code, batch=batch)
+            if write:
+                output["stock_movement"].append(
+                    movement(day, sku, dc, "receipt", cases, "goods_receipt_line", line_id, exported_order=written)
+                )
+            if written:
+                receipt_lines.append(
+                    row(
+                        "goods_receipt_line",
+                        goods_receipt_line_id=line_id,
+                        goods_receipt_id=receipt_id,
+                        sku_id=sku,
+                        qty_cases=cases,
+                        batch=batch,
+                        best_before=day + timedelta(days=terms.shelf_life[line.sku_code]),
+                    )
+                )
+        if receipt_lines:
+            output["goods_receipt_line"].extend(receipt_lines)
+            output["goods_receipt"].append(
+                row(
+                    "goods_receipt",
+                    goods_receipt_id=receipt_id,
+                    purchase_order_id=item.po_id,
+                    dc_site_id=dc,
+                    received_on=day,
+                    inbound_transport_id=trip_ids[key],
+                )
+            )
+    return output
+
+
+def inbound_cost_case(world: World, day: date, sku: int, dc: int) -> float:
+    last_month = add_months(day.replace(day=1), -1)
+    account = world.inbound_monthly.get((last_month, sku, dc))
+    return round(account.cost / account.cases, 2) if account and account.cases else 0.0

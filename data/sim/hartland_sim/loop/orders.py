@@ -15,9 +15,9 @@ customers' asks for a discount.
 - `requested_on` is the next working day (`setup.calendar`'s Czech days off); `dc_site_id` the DC of the point's
   region (`world.yaml sites.dcs`); `status` the credit check's — `released`, or `held` with its reason (A-14).
 Its lines are `pricing.price_order`'s, numbered in that order (the free lines last), each with the purchase price of
-the standard list in force (the factories' standard price), its SKU's VAT rate, an inbound cost of 0 until G3 S3.1
-costs the inbound transports, and no warehouse, delivery or marketing cost yet (G3, G4 S4.3). Each applied discount
-is a `sales_order_line_discount` row.
+the standard list in force (the factories' standard price), its SKU's VAT rate, and the SKU and DC's inbound cost
+per case from the previous month. Warehouse, delivery and marketing costs arrive in G3 and G4 S4.3. Each applied
+discount is a `sales_order_line_discount` row.
 
 **The asks** (`asks`, S1.3's `grant`): once a quarter each customer a rep or a KAM answers for — small retail, a
 station shop, a key account, a vending operator, a HoReCa venue — asks for a discount on one of the lines it buys, on
@@ -67,6 +67,7 @@ from hartland_sim.loop.pricing import (
     running,
 )
 from hartland_sim.loop.prompts import Watch, bought
+from hartland_sim.loop.supply import inbound_cost_case
 from hartland_sim.loop.warmup import Output
 from hartland_sim.rng import uniforms
 from hartland_sim.setup.customers import terms
@@ -237,7 +238,7 @@ def order(
                 invoice_price_case=line.invoice_price_case,
                 is_free_goods=line.is_free_goods,
                 purchase_price_case=standard.prices[line.sku_id].purchase_case,
-                inbound_cost_case=0.0,
+                inbound_cost_case=inbound_cost_case(world, day, line.sku_id, head["dc_site_id"]),
                 warehouse_cost_case=None,
                 delivery_cost_case=None,
                 marketing_cost_case=None,

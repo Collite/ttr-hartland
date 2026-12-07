@@ -212,6 +212,18 @@ class Purchase:
     received: bool = False
 
 
+@dataclass(frozen=True)
+class InboundArrival:
+    po_id: int
+    part: int  # 0 = full shipment, 1 and 2 = split shipment
+
+
+@dataclass
+class InboundCost:
+    cases: int = 0
+    cost: float = 0.0
+
+
 @dataclass
 class Budget:
     """A rep's or KAM's discount budget for a quarter (`discount_budget`). `reserved` is what the quarter's agreements
@@ -387,6 +399,8 @@ class World:
     stock_backorders: dict[date, list[StockBackorder]] = field(default_factory=dict)
     stock_plan: dict[date, dict[tuple[int, int], float]] = field(default_factory=dict)
     purchase_orders: dict[int, Purchase] = field(default_factory=dict)
+    pending_inbound: dict[date, list[InboundArrival]] = field(default_factory=dict)
+    inbound_monthly: dict[tuple[date, int, int], InboundCost] = field(default_factory=dict)
     budgets: dict[tuple[int, date], Budget] = field(default_factory=dict)  # (employee_id, the quarter's first day)
     # Filled by the loop's stages; their item types arrive with them.
     open_orders: dict[int, object] = field(default_factory=dict)  # S1.4
