@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -95,8 +95,11 @@ class Renderer:
             injectors = allowed[index : index + 1]
         if any(injector not in allowed for injector in injectors):
             raise ValueError(f"{template.source.name}: document injector is not admitted")
+        context = fact.injections
         for injector in injectors:
-            draft = injector.apply(draft, fact.injections, rng)
+            if injector == Injector.SKU_NICKNAME and context.sku_nickname is None:
+                context = replace(context, sku_nickname=_catalogue_nickname(fact.fields, rng))
+            draft = injector.apply(draft, context, rng)
         assert_czech(fact.subject, what="document subject", allow=fact.allow_names)
         assert_czech(draft.text, what=str(template.source), allow=fact.allow_names)
         format = FORMATS[template.channel]
@@ -121,6 +124,13 @@ class Renderer:
             Golden(fact.payload, draft.golden, template.slots),
             fact,
         )
+
+
+def _catalogue_nickname(fields: Mapping[str, object], rng: Generator) -> str | None:
+    sku = fields.get("sku")
+    held = (sku.get("nickname_cs") or sku.get("nicknames_cs")) if isinstance(sku, Mapping) else None
+    names = [name.strip() for name in held.split(";") if name.strip()] if isinstance(held, str) else []
+    return names[int(rng.integers(len(names)))] if names else None
 
 
 def _encode(text: str, format: str, fact: DocumentFact) -> bytes:

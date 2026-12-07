@@ -1,6 +1,7 @@
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from email import policy
 from email.parser import BytesParser
@@ -10,7 +11,13 @@ import pytest
 
 from hartland_sim.checks.czech import assert_czech
 from hartland_sim.documents.render import DocumentFact, Renderer
-from hartland_sim.documents.templates import TemplateLibrary
+from hartland_sim.documents.templates import (
+    ExtraComplaint,
+    InjectionContext,
+    Injector,
+    InvoiceReference,
+    TemplateLibrary,
+)
 from hartland_sim.rng import rng
 from hartland_sim.world import World
 
@@ -84,3 +91,27 @@ def test_concurrent_channels_use_one_counter_for_the_year(tmp_path: Path, return
         codes = set(pool.map(render, ("email", "web_form")))
     assert codes == {"DOC-2025-000001", "DOC-2025-000002"}
     assert world.counters == {"DOC-2025": 2}
+
+
+def test_each_template_renders_with_every_admitted_injector(tmp_path: Path, return_fact: DocumentFact) -> None:
+    state = World(date(2025, 6, 8))
+    fields = {**return_fact.fields, "sku": {"name_cs": "Harcafé Gold 200 g", "nicknames_cs": "zlatá káva"}}
+    dated = date(2025, 6, 8)
+    fact = replace(
+        return_fact,
+        fields=fields,
+        injections=InjectionContext(
+            invoice=InvoiceReference("F-2025-0127", 101, dated),
+            nearby_invoices=(InvoiceReference("F-2025-0128", 101, dated),),
+            extra_complaint=ExtraComplaint("Zásilka navíc dorazila pozdě.", {"description": "pozdní dodání"}),
+        ),
+    )
+    for family, templates in TemplateLibrary.load().templates.items():
+        for template in templates:
+            renderer = Renderer(state, TemplateLibrary({family: (template,)}), tmp_path)
+            for errors in ((), *((Injector(name),) for name in template.injectors)):
+                rendered = renderer.render(fact, family, rng("letter", template.source.name), injectors=errors)
+                assert rendered.text and "{{" not in rendered.text
+                assert rendered.golden.payload == fact.payload
+                if errors == (Injector.SKU_NICKNAME,):
+                    assert "zlatá káva" in rendered.text
