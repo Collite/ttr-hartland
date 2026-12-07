@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-cn": "Document.ProductAnnouncement",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sku_id",
+    "name",
+    "launch_on",
+    "summary"
+  ],
+  "properties": {
+    "sku_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "launch_on": {
+      "type": "string",
+      "format": "date"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action": {
+      "enum": [
+        "launch",
+        "delist"
+      ]
+    }
+  }
+}

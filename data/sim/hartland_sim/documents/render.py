@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -17,6 +17,7 @@ from numpy.random import Generator
 
 from hartland_sim.checks.czech import assert_czech
 from hartland_sim.config import DATA_DIR
+from hartland_sim.documents.golden import EntityRef
 from hartland_sim.documents.templates import GoldenDelta, InjectionContext, Injector, TemplateLibrary
 from hartland_sim.world import World
 
@@ -38,6 +39,7 @@ class DocumentFact:
     sender_customer_id: int | None = None
     injections: InjectionContext = InjectionContext()
     allow_names: tuple[str, ...] = ()
+    entities: Mapping[str, EntityRef] = field(default_factory=dict)
 
     @property
     def sender_address(self) -> str | None:
@@ -63,6 +65,7 @@ class Rendered:
     channel: str
     sha256: str
     golden: Golden
+    fact: DocumentFact
 
 
 class Renderer:
@@ -116,6 +119,7 @@ class Renderer:
             CHANNELS[template.channel],
             hashlib.sha256(output).hexdigest(),
             Golden(fact.payload, draft.golden, template.slots),
+            fact,
         )
 
 
