@@ -153,11 +153,22 @@ def test_seasonal_exclusions_and_supplier_terms(setup: Setup) -> None:
 
 def test_stock_policies_per_sku_and_dc(setup: Setup) -> None:
     policies = _rows(setup, "stock_policy")
-    assert len(policies) == 2 * 123
+    assert len({(policy["sku_id"], policy["dc_site_id"]) for policy in policies}) == 2 * 123
+    lowered = []
     for policy in policies:
         sku = setup.portfolio.sku(_code(setup, policy["sku_id"]))
         cover = WORLD.policies.stock["professional" if sku.is_professional else "default"]
-        assert (policy["min_days_cover"], policy["max_days_cover"]) == (cover.min_days, cover.max_days)
+        assert policy["max_days_cover"] == cover.max_days
+        if policy["min_days_cover"] != cover.min_days:
+            lowered.append(policy)
+    (exception,) = lowered
+    assert exception["sku_id"] == setup.portfolio.sku("2931000000180").sku_id
+    assert exception["dc_site_id"] == row_id("site", code="DC-JIRNY")
+    assert (exception["min_days_cover"], exception["valid_from"], exception["valid_to"]) == (
+        4,
+        date(2025, 1, 1),
+        date(2025, 12, 31),
+    )
 
 
 def test_the_rules_are_world_yaml_s_owned_by_the_sales_director(setup: Setup) -> None:

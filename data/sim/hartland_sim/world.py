@@ -173,6 +173,26 @@ class Stock:
 
 
 @dataclass
+class Stockout:
+    sku_id: int
+    dc_site_id: int
+    from_day: date
+    exported: bool
+    to_day: date | None = None
+    lost_order_lines: int = 0
+    lost_cases: float = 0.0
+
+
+@dataclass(frozen=True)
+class StockBackorder:
+    line_id: int
+    delivery_point_id: int
+    cases: float
+    episode: Stockout
+    exported_order: bool
+
+
+@dataclass
 class Budget:
     """A rep's or KAM's discount budget for a quarter (`discount_budget`). `reserved` is what the quarter's agreements
     expect to cost (`loop.pricing.grant`) and is not yet posted: invoicing moves it to `used_amount` (G4 S4.1)."""
@@ -342,6 +362,9 @@ class World:
     actors: dict[int, Actor] = field(default_factory=dict)  # by employee_id
     duties: list[Duty] = field(default_factory=list)  # append-only; a duty closes by its `valid_to`, set in place
     stock: dict[tuple[int, int], Stock] = field(default_factory=dict)  # (sku_id, dc_site_id)
+    stockouts: dict[tuple[int, int], Stockout] = field(default_factory=dict)  # open episodes
+    stockout_history: list[Stockout] = field(default_factory=list)
+    stock_backorders: dict[date, list[StockBackorder]] = field(default_factory=dict)
     budgets: dict[tuple[int, date], Budget] = field(default_factory=dict)  # (employee_id, the quarter's first day)
     # Filled by the loop's stages; their item types arrive with them.
     open_orders: dict[int, object] = field(default_factory=dict)  # S1.4
