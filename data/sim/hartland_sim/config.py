@@ -520,6 +520,14 @@ class Dials:
 
 
 @dataclass(frozen=True)
+class Documents:
+    enabled: bool = False
+    letter_share_per_return: float = 0.40
+    scan_share: float = 0.10
+    family_weights: Mapping[str, float] = dataclasses.field(default_factory=lambda: types.MappingProxyType({}))
+
+
+@dataclass(frozen=True)
 class WorldConfig:
     """`data/world.yaml`, validated and typed."""
 
@@ -539,6 +547,7 @@ class WorldConfig:
     delivery: Delivery
     demand: DemandScale
     dials: Dials
+    documents: Documents = Documents()
 
     @classmethod
     def load(cls, path: Path = WORLD_FILE) -> WorldConfig:
