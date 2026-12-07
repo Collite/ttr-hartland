@@ -1486,6 +1486,22 @@
         }
       }
     },
+    "documents": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "letter_share_per_return", "scan_share", "family_weights"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "letter_share_per_return": {"type": "number", "minimum": 0, "maximum": 1},
+        "scan_share": {"type": "number", "minimum": 0, "maximum": 1},
+        "family_weights": {
+          "type": "object",
+          "required": ["return_request", "complaint", "promotion_sheet", "price_memo", "product_announcement", "policy", "campaign_brief", "competitor_note"],
+          "propertyNames": {"enum": ["return_request", "complaint", "promotion_sheet", "price_memo", "product_announcement", "policy", "campaign_brief", "competitor_note"]},
+          "additionalProperties": {"type": "number", "minimum": 0}
+        }
+      }
+    },
     "calendar": {
       "type": "object",
       "additionalProperties": false,

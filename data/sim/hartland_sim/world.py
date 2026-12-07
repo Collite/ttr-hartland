@@ -37,7 +37,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING
+from threading import Lock
+from typing import TYPE_CHECKING, cast
 
 from hartland_sim import evaluation
 from hartland_sim.protocol import META_KEYS
@@ -420,10 +421,18 @@ class World:
         found = index[2].get((customer_id, line), ())
         return [(i, a) for i, a in found if a.valid_from <= day <= a.valid_to]
 
+    def document_numbering_lock(self) -> Lock:
+        """One transient lock for allocating document numbers through any renderer on this world."""
+        lock = self.__dict__.get("_document_numbering_lock")
+        if lock is None:
+            lock = self.__dict__.setdefault("_document_numbering_lock", Lock())
+        return cast(Lock, lock)
+
     def __getstate__(self) -> dict[str, object]:
         state = dict(self.__dict__)
         state.pop("_duty_index", None)
         state.pop("_agreement_index", None)
+        state.pop("_document_numbering_lock", None)
         return state
 
 

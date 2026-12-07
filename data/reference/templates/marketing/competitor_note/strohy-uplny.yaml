@@ -1,0 +1,12 @@
+family: competitor_note
+variant: {tone: strohý, completeness: úplný}
+channel: internal
+slots:
+  name: competitor.name
+  product: competitor.product_cs
+  finding: competitor.finding_cs
+injectors: []
+body: |
+  # Pozorování u konkurence {{ name }}
+
+  Výrobek {{ product }}. Zjištění z prodejny – {{ finding }}.

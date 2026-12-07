@@ -272,6 +272,20 @@ finance:
   return_line_share: 0.004
   vat_pct: { goods: 12, served: 21 } # food 12 % since 2024; the cafés' served drinks 21 %
 
+documents:
+  enabled: false # DOC.1 registers writers, DOC.2–DOC.3 supply the facts
+  letter_share_per_return: 0.40
+  scan_share: 0.10
+  family_weights:
+    return_request: 1.0
+    complaint: 1.0
+    promotion_sheet: 1.0
+    price_memo: 1.0
+    product_announcement: 1.0
+    policy: 1.0
+    campaign_brief: 1.0
+    competitor_note: 1.0
+
 calendar:
   standard_price_list: quarterly
   channel_price_list: monthly

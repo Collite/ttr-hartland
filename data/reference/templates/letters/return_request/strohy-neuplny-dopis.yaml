@@ -1,0 +1,14 @@
+family: return_request
+variant: {tone: strohý, completeness: neúplný}
+channel: letter
+slots:
+  customer: customer.name
+  sku: sku.name_cs
+  contact: document.sender_name
+injectors: [nickname_for_sku]
+body: |
+  Žádost o vyzvednutí
+
+  Prodejna {{ customer }} má připravený výrobek {{ sku }} k vrácení. Číslo faktury doplníme po kontrole dokladů.
+
+  Za prodejnu {{ contact }}

@@ -1,0 +1,12 @@
+family: product_announcement
+variant: {tone: formální, completeness: úplný}
+channel: internal
+slots:
+  name: announcement.name_cs
+  start: announcement.launch_on
+  summary: announcement.summary_cs
+injectors: []
+body: |
+  # Uvedení výrobku {{ name }}
+
+  Prodej začíná {{ start }}. Zákazníkům výrobek představíme jako {{ summary }}.

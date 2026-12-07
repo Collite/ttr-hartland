@@ -1,0 +1,12 @@
+family: complaint
+variant: {tone: hovorový, completeness: úplný}
+channel: web_form
+slots:
+  customer: customer.name
+  sku: sku.name_cs
+  issue: complaint.issue_cs
+  invoice: invoice.number
+  action: complaint.requested_action_cs
+injectors: [missing_invoice_number, wrong_invoice_number, nickname_for_sku, two_complaints_in_one_letter]
+body: |
+  Jsme z prodejny {{ customer }}. U zboží {{ sku }} máme potíž. V záznamu je uvedeno {{ issue }}. Faktura má číslo {{ invoice }}. Prosíme o {{ action }}.

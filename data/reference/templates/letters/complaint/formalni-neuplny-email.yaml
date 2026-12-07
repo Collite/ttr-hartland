@@ -1,0 +1,12 @@
+family: complaint
+variant: {tone: formální, completeness: neúplný}
+channel: email
+slots:
+  customer: customer.name
+  issue: complaint.issue_cs
+injectors: [two_complaints_in_one_letter]
+body: |
+  Dobrý den,
+
+  obracím se na Vás jménem prodejny {{ customer }}. Důvodem stížnosti je {{ issue }}.
+  Prosím o sdělení dalšího postupu.

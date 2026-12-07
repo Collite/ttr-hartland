@@ -1,0 +1,11 @@
+family: price_memo
+variant: {tone: formální, completeness: neúplný}
+channel: internal
+slots:
+  start: price_list.valid_from
+  summary: price_list.summary_cs
+injectors: []
+body: |
+  # Přehled úprav v ceníku
+
+  Od {{ start }} platí {{ summary }}. Objednávky vystavujte podle přiloženého ceníku.

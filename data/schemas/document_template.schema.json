@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["family", "variant", "channel", "body", "slots", "injectors"],
+  "properties": {
+    "family": {
+      "enum": ["return_request", "complaint", "promotion_sheet", "price_memo", "product_announcement", "policy", "campaign_brief", "competitor_note"]
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tone", "completeness"],
+      "properties": {
+        "tone": {"enum": ["formální", "hovorový", "strohý"]},
+        "completeness": {"enum": ["úplný", "neúplný"]}
+      }
+    },
+    "channel": {"enum": ["email", "web_form", "letter", "internal"]},
+    "body": {"type": "string", "minLength": 1},
+    "slots": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+      "additionalProperties": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)+$"}
+    },
+    "injectors": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"enum": ["missing_invoice_number", "nickname_for_sku", "two_complaints_in_one_letter", "wrong_invoice_number"]}
+    }
+  }
+}

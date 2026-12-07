@@ -27,6 +27,10 @@ class Output:
 
     @classmethod
     def of(cls, writer: CsvWriter, world: WorldConfig) -> Output:
+        if world.documents.enabled:
+            (writer.run / "documents").mkdir(parents=True, exist_ok=True)
+            writer.append("document", ())
+            writer.append("document_golden", ())
         return cls(writer, world.history.first_day)
 
     def writes(self, day: date) -> bool:

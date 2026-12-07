@@ -1,0 +1,13 @@
+family: policy
+variant: {tone: formální, completeness: úplný}
+channel: internal
+slots:
+  title: policy.title_cs
+  version: policy.version
+  start: policy.effective_on
+  change: policy.change_cs
+injectors: []
+body: |
+  # {{ title }}
+
+  Znění číslo {{ version }} nabývá účinnosti {{ start }}. Pro prodejny platí tato úprava – {{ change }}.

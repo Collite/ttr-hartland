@@ -1,0 +1,12 @@
+family: price_memo
+variant: {tone: strohý, completeness: úplný}
+channel: internal
+slots:
+  start: price_list.valid_from
+  code: price_list.code
+  summary: price_list.summary_cs
+injectors: []
+body: |
+  # Změna cen od {{ start }}
+
+  Ceník {{ code }} přináší {{ summary }}.

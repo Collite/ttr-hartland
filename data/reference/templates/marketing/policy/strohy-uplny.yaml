@@ -1,0 +1,13 @@
+family: policy
+variant: {tone: strohý, completeness: úplný}
+channel: internal
+slots:
+  version: policy.version
+  title: policy.title_cs
+  start: policy.effective_on
+  change: policy.change_cs
+injectors: []
+body: |
+  # Změna pravidel {{ version }}
+
+  {{ title }} se mění od {{ start }}. Úprava pro provozovny – {{ change }}.

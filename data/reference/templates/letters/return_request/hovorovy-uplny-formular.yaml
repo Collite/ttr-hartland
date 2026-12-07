@@ -1,0 +1,15 @@
+family: return_request
+variant: {tone: hovorový, completeness: úplný}
+channel: web_form
+slots:
+  customer: customer.name
+  invoice: invoice.number
+  sku: sku.name_cs
+  qty: return.qty_cases
+  reason: return.reason_cs
+  resolution: return_request.requested_resolution_cs
+  contact: document.sender_name
+injectors: [missing_invoice_number, wrong_invoice_number, nickname_for_sku]
+body: |
+  Jsme z prodejny {{ customer }}. U dodávky na fakturu {{ invoice }} nesedí stav zboží. U výrobku {{ sku }} evidujeme {{ qty }} kartonů. Závadu jsme zapsali jako {{ reason }}.
+  Prosíme o {{ resolution }}. Vyřizuje {{ contact }}.

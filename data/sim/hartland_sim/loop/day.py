@@ -278,7 +278,10 @@ class Loop:
         """Step 8: G4 S4.2."""
 
     def documents(self, day: date) -> None:
-        """Step 8b: DOC.2–DOC.3."""
+        """Step 8b for customer letters. DOC.2 supplies the finance and complaint facts."""
+
+    def documents_month_end(self, day: date) -> None:
+        """Month-end marketing documents. DOC.3 supplies the facts and their files."""
 
     def periods(self, day: date) -> None:
         for _, hook in self.ends(day):
@@ -301,6 +304,8 @@ class Loop:
             out.append(("roll_lists", lambda d: quarter_end_hook.roll_lists(world, closing, d, output)))
         if day == month_end(day):
             out.append(("month_end", lambda d: month_end_hook.close(world, closing, d, output)))
+            if self.config.documents.enabled and output.writes(day):
+                out.append(("documents_month_end", self.documents_month_end))
         if last_of_quarter:
             out.append(("roll_budgets", lambda d: quarter_end_hook.roll_budgets(world, closing, d)))
         if (day.month, day.day) == (12, 31):

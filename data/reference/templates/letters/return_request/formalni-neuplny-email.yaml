@@ -1,0 +1,17 @@
+family: return_request
+variant: {tone: formální, completeness: neúplný}
+channel: email
+slots:
+  customer: customer.name
+  resolution: return_request.requested_resolution_cs
+  sku: sku.name_cs
+  reason: return.reason_cs
+  contact: document.sender_name
+injectors: [nickname_for_sku]
+body: |
+  Dobrý den,
+
+  jménem prodejny {{ customer }} žádám o {{ resolution }}. Výrobek {{ sku }} jsme po převzetí odložili stranou. Závadu jsme zapsali jako {{ reason }}.
+
+  Prosím o pokyny k převzetí zboží.
+  {{ contact }}

@@ -1,0 +1,12 @@
+family: campaign_brief
+variant: {tone: formální, completeness: úplný}
+channel: internal
+slots:
+  name: campaign.name_cs
+  goal: campaign.goal_cs
+  owner: campaign.owner_name
+injectors: []
+body: |
+  # Zadání kampaně {{ name }}
+
+  Cílem je {{ goal }}. Přípravu podkladů vede {{ owner }}. Obchodní tým doplní seznam oslovených prodejen.

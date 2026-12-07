@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-cn": "Document.PromotionSheet",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "code",
+    "name",
+    "mechanic",
+    "valid_from",
+    "valid_to"
+  ],
+  "properties": {
+    "code": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mechanic": {
+      "type": "string",
+      "minLength": 1
+    },
+    "valid_from": {
+      "type": "string",
+      "format": "date"
+    },
+    "valid_to": {
+      "type": "string",
+      "format": "date"
+    },
+    "eligibility": {
+      "type": "string",
+      "minLength": 1
+    },
+    "exclusions": {
+      "type": "string",
+      "minLength": 1
+    },
+    "estimated_budget_czk": {
+      "type": "number",
+      "minimum": 0
+    },
+    "target_uplift_pct": {
+      "type": "number"
+    },
+    "owner_employee_id": {
+      "type": "integer",
+      "minimum": -9223372036854775808,
+      "maximum": 9223372036854775807
+    }
+  }
+}

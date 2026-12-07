@@ -60,6 +60,10 @@ recon *ARGS:
 load-documents *ARGS:
     uv run hartland-sim load-documents "$@"
 
+# Check corpus hashes, size and Czech text (DOC.1).
+documents-check *ARGS:
+    uv run hartland-sim documents-check "$@"
+
 # The DX slice validates against run-set/docwh/schemas/ (DOC.3).
 docwh-slice-check *ARGS:
     uv run hartland-sim docwh-slice-check "$@"
