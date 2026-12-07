@@ -12,9 +12,9 @@ from types import MappingProxyType
 
 from jinja2 import Environment, StrictUndefined, TemplateError, meta
 from jinja2 import Template as JinjaTemplate
-from numpy.random import Generator
 
 from hartland_sim.config import DATA_DIR, ConfigError, build, read_yaml, validate
+from hartland_sim.rng import Generator
 
 TEMPLATE_DIR = DATA_DIR / "reference" / "templates"
 LETTERS = frozenset({"return_request", "complaint"})

@@ -13,12 +13,11 @@ from email.policy import SMTP
 from pathlib import Path
 from threading import Lock
 
-from numpy.random import Generator
-
 from hartland_sim.checks.czech import assert_czech
 from hartland_sim.config import DATA_DIR
 from hartland_sim.documents.golden import EntityRef
 from hartland_sim.documents.templates import GoldenDelta, InjectionContext, Injector, TemplateLibrary
+from hartland_sim.rng import Generator
 from hartland_sim.world import World
 
 DOCUMENT_DIR = DATA_DIR / "documents"
