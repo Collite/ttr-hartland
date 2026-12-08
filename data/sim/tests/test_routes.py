@@ -1,0 +1,70 @@
+from datetime import date
+
+import pytest
+
+from hartland_sim.config import Capacity
+from hartland_sim.ids import row_id
+from hartland_sim.loop.routes import DeliveryPoint, PickedCargo, make_shipments
+from hartland_sim.setup.rows import columns
+
+DC, POINT = 11, 12
+LIMIT = Capacity(cases=120, kg=900)
+TARGET = DeliveryPoint(POINT, DC, (50.0, 15.0), ("06:00", "09:00"), 45)
+
+
+def order(day: date, status: str = "released") -> dict[str, object]:
+    return {
+        "sales_order_id": 9,
+        "order_no": f"{day:%Y%m%d}-KA-1",
+        "ordered_on": day,
+        "delivery_point_id": POINT,
+        "dc_site_id": DC,
+        "status": status,
+    }
+
+
+@pytest.mark.parametrize(
+    ("ordered", "planned"),
+    [(date(2024, 1, 4), date(2024, 1, 5)), (date(2024, 1, 5), date(2024, 1, 8))],
+)
+def test_released_orders_ship_next_working_day_with_their_ka_window(ordered: date, planned: date) -> None:
+    header = order(ordered)
+    (shipment,) = make_shipments(header, TARGET, [PickedCargo(1, 45, 5)], LIMIT)
+    assert shipment.point.window == ("06:00", "09:00")
+    assert shipment.point.coordinates == (50.0, 15.0)
+    row = shipment.csv_row()
+    assert tuple(row) == columns("shipment")
+    assert row["shipment_id"] == row_id("shipment", order_no=header["order_no"], seq=1)
+    assert (row["sales_order_id"], row["delivery_point_id"], row["dc_site_id"], row["planned_day"]) == (
+        9,
+        POINT,
+        DC,
+        planned,
+    )
+    assert row["cases"] == 45 and row["weight_kg"] == 225
+
+
+def test_shipments_split_at_case_or_weight_capacity_and_keep_their_picked_lines() -> None:
+    supplied = [PickedCargo(1, 100, 8), PickedCargo(2, 70, 5)]
+    first, second = make_shipments(order(date(2024, 1, 4)), TARGET, supplied, LIMIT)
+    assert first.weight_kg == 900
+    assert first.cases == 120
+    assert [(cargo.line_id, cargo.cases) for cargo in first.cargo] == [(1, 100), (2, 20)]
+    assert [(cargo.line_id, cargo.cases) for cargo in second.cargo] == [(2, 50)]
+    assert second.cases == 50 and second.weight_kg == 250
+    assert first.shipment_id != second.shipment_id
+
+    light = [PickedCargo(1, 121, 2)]
+    assert [s.cases for s in make_shipments(order(date(2024, 1, 4)), TARGET, light, LIMIT)] == [120, 1]
+    heavy = [PickedCargo(1, 100, 10)]
+    assert [s.cases for s in make_shipments(order(date(2024, 1, 4)), TARGET, heavy, LIMIT)] == [90, 10]
+
+
+def test_held_or_unpicked_orders_emit_no_shipment_and_retries_use_the_actual_pick_day() -> None:
+    thursday = date(2024, 1, 4)
+    goods = [PickedCargo(1, 40, 4)]
+    assert make_shipments(order(thursday, "held"), TARGET, goods, LIMIT) == []
+    assert make_shipments(order(thursday), TARGET, [], LIMIT) == []
+    (shipping,) = make_shipments(order(thursday), TARGET, goods, LIMIT, picked_on=date(2024, 1, 5), first_sequence=2)
+    assert shipping.planned_day == date(2024, 1, 8)
+    assert shipping.shipment_id == row_id("shipment", order_no=order(thursday)["order_no"], seq=2)
