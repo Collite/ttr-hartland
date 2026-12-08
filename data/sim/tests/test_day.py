@@ -23,7 +23,7 @@ from hartland_sim.world import Checkpoint, Duty, World
 
 WORLD = WorldConfig.load()
 STORIES = StoriesConfig.load()
-STUBS = ("field", "supply", "delivery", "finance", "shops", "documents")
+STUBS = ("field", "delivery", "finance", "shops", "documents")
 
 
 def _at(opening: Setup, day: date) -> World:
@@ -71,6 +71,10 @@ def test_a_day_runs_its_steps_in_order_and_the_stubs_return_nothing(
     assert all(result is None for name, result in calls if name in STUBS)
     assert (loop.world.day, loop.last_day_done) == (date(2023, 1, 10), date(2023, 1, 10))
     assert loop.report.quarters["2023-Q1"]["orders"] == len(_rows(tmp_path, "sales_order")) > 100
+    assert all(float(row["on_hand_cases"]) >= 0 for row in _rows(tmp_path, "stock_day"))
+    order_line_ids = {row["sales_order_line_id"] for row in _rows(tmp_path, "sales_order_line")}
+    picks = [row for row in _rows(tmp_path, "stock_movement") if row["kind"] == "pick"]
+    assert picks and all(row["ref_id"] in order_line_ids for row in picks)
     with pytest.raises(ValueError, match="next day"):
         loop.run(date(2023, 1, 12))
 

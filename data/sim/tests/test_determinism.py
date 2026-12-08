@@ -69,6 +69,32 @@ def test_closed_documents_ignore_the_rows_after_the_day_and_the_order_appended(t
     assert hashes(straight) != hashes(prolonged)
 
 
+def test_closed_supply_rows_follow_their_day_or_receipt_parent(tmp_path: Path) -> None:
+    short, long = tmp_path / "short", tmp_path / "long"
+    cutoff = date(2024, 3, 31)
+    rows = {
+        "supply_plan": (["month", "planned_cases"], ["2024-04-01", "100"], ["2024-05-01", "200"]),
+        "stock_day": (["day", "on_hand_cases"], ["2024-03-31", "10"], ["2024-04-01", "20"]),
+        "stock_movement": (["day", "qty_cases"], ["2024-03-31", "-3"], ["2024-04-01", "10"]),
+        "inbound_transport": (["day", "cost"], ["2024-03-31", "10"], ["2024-04-01", "20"]),
+        "goods_receipt": (["goods_receipt_id", "received_on"], ["1", "2024-03-31"], ["2", "2024-04-01"]),
+        "goods_receipt_line": (["goods_receipt_id", "qty_cases"], ["1", "10"], ["2", "20"]),
+    }
+    for table, (header, first, later) in rows.items():
+        _write(short, table, header, [first])
+        _write(long, table, header, [first, later])
+
+    expected = closed(short, cutoff)
+    assert set(expected) == set(rows)
+    assert closed(long, cutoff) == expected
+
+    previous_month = closed(short, date(2024, 3, 30))
+    assert all(previous_month[table] != expected[table] for table in rows)
+    _write(long, "goods_receipt_line", ["goods_receipt_id", "qty_cases"], [["1", "11"], ["2", "20"]])
+    changed = closed(long, cutoff)
+    assert [name for name in expected if changed[name] != expected[name]] == ["goods_receipt_line"]
+
+
 def test_a_changed_closed_row_changes_its_table_s_hash(tmp_path: Path) -> None:
     day = date(2024, 2, 10)
     one = _run(tmp_path / "a", [["1", "2024-02-01"]])

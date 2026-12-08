@@ -1,7 +1,7 @@
 """`build-world` on the build tier (G1 S1.4 T4; ⚑R213-A): the story world to 2025-12-31 (`conftest.story_world`)
-writes every table G1 writes; each written year holds 4 standard and 12 × 7 channel list versions, from January 2024 on
-(the next quarter's and month's issued on the last day); a budget row per rep and KAM per quarter from 2024-Q1; grants
-in every quarter, the refusals by reason in `build.json`, and no quarter refused wholesale for want of a budget."""
+writes the sales and supply tables. Each written year holds 4 standard and 12 × 7 channel list versions from
+January 2024 on (the next versions are issued on the last day), and a budget row per rep and KAM each quarter.
+`build.json` reports grants and refusals by reason, and no quarter is refused wholesale for want of a budget."""
 
 from __future__ import annotations
 
@@ -33,6 +33,17 @@ LOOP_TABLES = (
     "channel_price",
     "weather_daily",
 )
+SUPPLY = (
+    "supply_plan",
+    "purchase_order",
+    "purchase_order_line",
+    "inbound_transport",
+    "goods_receipt",
+    "goods_receipt_line",
+    "stock_movement",
+    "stock_day",
+    "stockout",
+)
 STATE = ("employee", "assignment", "customer", "lifecycle_phase", "discount_budget")
 QUARTERS = [date(year, month, 1) for year in (2024, 2025) for month in (1, 4, 7, 10)]
 
@@ -42,10 +53,13 @@ def _rows(run: Path, table: str) -> list[dict[str, str]]:
         return list(csv.DictReader(source))
 
 
-def test_every_table_g1_writes_has_its_rows(story_world: Built) -> None:
-    for table in (*LOOP_TABLES, *STATE, "promotion", "campaign", "store", "delivery_point"):
-        assert _rows(story_world.run, table), table
-    assert not (story_world.run / "stock_day.csv").exists()  # G3's, from the first written day
+def test_the_world_exports_its_sales_and_supply_tables(story_world: Built) -> None:
+    for table in (*LOOP_TABLES, *STATE, *SUPPLY, "promotion", "campaign", "store", "delivery_point"):
+        with (story_world.run / f"{table}.csv").open(encoding="utf-8", newline="") as source:
+            first = next(csv.DictReader(source), None)
+            assert first is not None, table
+            if table == "stock_day":
+                assert first["day"] == WORLD.history.first_day.isoformat()
     assert {"_sim_meta.csv", "_sim_checkpoint.csv", BUILD_JSON} <= {p.name for p in story_world.run.iterdir()}
 
 

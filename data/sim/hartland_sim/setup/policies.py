@@ -30,10 +30,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
-from hartland_sim.config import StoriesConfig, WorldConfig
+from hartland_sim.config import Anomaly, StoriesConfig, WorldConfig
 from hartland_sim.dates import quarter_start
 from hartland_sim.ids import row_id
 from hartland_sim.io.reference import REFERENCE_DIR, Row, read
@@ -41,7 +41,7 @@ from hartland_sim.loop.demand import CHANNELS, lines
 from hartland_sim.loop.pos import Terms, register_row
 from hartland_sim.loop.pricing import channel_list, standard_list
 from hartland_sim.rng import rng
-from hartland_sim.setup.portfolio import Portfolio
+from hartland_sim.setup.portfolio import Portfolio, Sku
 from hartland_sim.setup.reference import Geography
 from hartland_sim.setup.rows import Tables, row
 from hartland_sim.world import OPEN, Asset, Budget, PriceList
@@ -67,26 +67,53 @@ def _plain(value: object) -> object:
     return value
 
 
-def stock_policies(out: Tables, world: WorldConfig, portfolio: Portfolio) -> dict[tuple[int, int], tuple[float, float]]:
+def stock_policy_periods(sku: Sku, dc: str, world: WorldConfig, anomaly: Anomaly) -> list[tuple[date, date, int, int]]:
+    """The active cover policy, including the dated A-3 exception when it applies."""
+    cover = world.policies.stock["professional" if sku.is_professional else "default"]
+    start, end = sku.launched_on, sku.last_day
+    params = anomaly.parameters
+    if not anomaly.enabled or (sku.code, dc) != (params["sku"], params["dc"]):
+        return [(start, end, cover.min_days, cover.max_days)]
+    year = int(params["year"])
+    changed_from, changed_to = date(year, 1, 1), date(year, 12, 31)
+    return [
+        (first, last, minimum, cover.max_days)
+        for first, last, minimum in (
+            (start, min(end, changed_from - timedelta(days=1)), cover.min_days),
+            (max(start, changed_from), min(end, changed_to), int(params["min_days_cover"])),
+            (max(start, changed_to + timedelta(days=1)), end, cover.min_days),
+        )
+        if first <= last
+    ]
+
+
+def stock_policies(
+    out: Tables, world: WorldConfig, portfolio: Portfolio, anomaly: Anomaly
+) -> dict[tuple[int, int], tuple[float, float]]:
     """`stock_policy` into `out`; each (sku_id, dc_site_id)'s opening (min, max) days of cover."""
     covers = {}
     for sku in portfolio.skus:
-        cover = world.policies.stock["professional" if sku.is_professional else "default"]
         for dc in world.sites.dcs:
             dc_id = row_id("site", code=dc)
-            out["stock_policy"].append(
-                row(
-                    "stock_policy",
-                    stock_policy_id=row_id("stock_policy", sku=sku.code, dc=dc, valid_from=sku.launched_on),
-                    sku_id=sku.sku_id,
-                    dc_site_id=dc_id,
-                    min_days_cover=cover.min_days,
-                    max_days_cover=cover.max_days,
-                    valid_from=sku.launched_on,
-                    valid_to=sku.last_day,
+            periods = stock_policy_periods(sku, dc, world, anomaly)
+            for first, last, minimum, maximum in periods:
+                out["stock_policy"].append(
+                    row(
+                        "stock_policy",
+                        stock_policy_id=row_id("stock_policy", sku=sku.code, dc=dc, valid_from=first),
+                        sku_id=sku.sku_id,
+                        dc_site_id=dc_id,
+                        min_days_cover=minimum,
+                        max_days_cover=maximum,
+                        valid_from=first,
+                        valid_to=last,
+                    )
                 )
-            )
-            covers[sku.sku_id, dc_id] = (float(cover.min_days), float(cover.max_days))
+            if periods:
+                _, _, minimum, maximum = next(
+                    (period for period in periods if period[0] <= world.history.warm_up_from <= period[1]), periods[0]
+                )
+                covers[sku.sku_id, dc_id] = (float(minimum), float(maximum))
     return covers
 
 

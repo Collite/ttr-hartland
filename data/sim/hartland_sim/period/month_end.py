@@ -186,6 +186,35 @@ def _sums(index: Array, weights: Array, n: int) -> Array:
     return np.stack([np.bincount(index, weights=weights[:, j], minlength=n) for j in range(weights.shape[1])], axis=1)
 
 
+def stock_plan(world: World, closing: Closing, month: date, cases: Array) -> dict[tuple[int, int], float]:
+    """Split each point's planned line cases by its listed SKU shares and serving DC."""
+    demand = world.demand
+    assert demand is not None
+    catalogue = demand.catalogue
+    shares, _, _ = catalogue.shares(month, len(demand.lines))
+    dcs = tuple(closing.config.sites.dcs)
+    region_dc = {region: index for index, dc in enumerate(dcs) for region in closing.config.sites.dcs[dc]}
+    by_region = np.array([region_dc[region] for region in demand.regions], dtype=np.int64)
+    groups = len(catalogue.groups)
+    cells = by_region[demand.point_region] * groups + demand.point_group
+    totals = _sums(cells, cases, len(dcs) * groups).reshape(len(dcs), groups, len(demand.lines))
+    quantities = (totals[:, :, catalogue.line] * shares).sum(axis=1)
+    return {
+        (sku, row_id("site", code=dc)): round(float(quantities[d, s]), 3)
+        for d, dc in enumerate(dcs)
+        for s, sku in enumerate(catalogue.sku_ids.tolist())
+        if quantities[d, s] > 0
+    }
+
+
+def first_stock_plan(world: World, closing: Closing, day: date) -> None:
+    """Before the first month-end, seed the same forecast for the opening fortnight."""
+    for ahead in range(2):
+        month = add_months(day.replace(day=1), ahead)
+        cases, _ = expectation(world, closing, day, month)
+        world.stock_plan[month] = stock_plan(world, closing, month, cases)
+
+
 def plan(world: World, closing: Closing, day: date, output: Output) -> list[Row]:
     """The `sales_plan` rows of M+1…M+3; on a quarter's last day, Q+1's planned gross by budget holder (module
     docstring)."""
@@ -197,6 +226,7 @@ def plan(world: World, closing: Closing, day: date, output: Output) -> list[Row]
     holders = np.zeros((len(closing.holders), n_lines))
     held = closing.point_holder >= 0
     rows = []
+    world.stock_plan = {month: held for month, held in world.stock_plan.items() if month >= first}
     made: dict[date, PriceList] = {}
     for ahead, error in enumerate(errors, start=1):
         month = add_months(first, ahead - 1)
@@ -217,6 +247,16 @@ def plan(world: World, closing: Closing, day: date, output: Output) -> list[Row]
                     version=version,
                 )
         factor = 1 + (2 * uniforms("plan", ids=ids) - 1) * error / 100
+        supply = world.stock_plan[month] = stock_plan(world, closing, month, cases * factor[closing.point_target])
+        if ahead == 1:
+            output.append(
+                month,
+                "supply_plan",
+                (
+                    row("supply_plan", month=month, sku_id=sku, dc_site_id=dc, planned_cases=qty)
+                    for (sku, dc), qty in supply.items()
+                ),
+            )
         month_rows = []
         for t, (channel, customer, area) in enumerate(closing.targets):
             for i, line in enumerate(demand.lines):

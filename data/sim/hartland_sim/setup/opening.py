@@ -51,6 +51,7 @@ from hartland_sim.io.reference import REFERENCE_DIR
 from hartland_sim.loop import pilot
 from hartland_sim.loop.field import tourplan_row
 from hartland_sim.loop.pos import asset_row, loan_row
+from hartland_sim.loop.supply import purchase_rows, stockout_rows
 from hartland_sim.protocol import PROTOCOL_FILE
 from hartland_sim.setup.customers import Customers, customer_row, phases
 from hartland_sim.setup.org import assignment, employee_row
@@ -72,6 +73,9 @@ STATE_TABLES = (
     "pos_loan",
     "pos_pilot_assignment",
     "pos_placement_decision",
+    "stockout",
+    "purchase_order",
+    "purchase_order_line",
 )
 RENDERED = ("promotion", *STATE_TABLES)  # rendered at a build's end, never appended to (module docstring)
 OWN = (CHECKPOINT_FILE, META_FILE)  # the run's own files
@@ -208,6 +212,8 @@ def state_rows(world_state: World, world: WorldConfig) -> Tables:
     out["pos_asset"] = [asset_row(asset_id, asset) for asset_id, asset in world_state.assets.items()]
     out["pos_loan"] = [loan_row(loan_id, loan) for loan_id, loan in world_state.loans.items()]
     out["pos_pilot_assignment"], out["pos_placement_decision"] = pilot.state_rows(world_state.pilot)
+    out["stockout"] = stockout_rows(world_state)
+    out["purchase_order"], out["purchase_order_line"] = purchase_rows(world_state)
     return out
 
 

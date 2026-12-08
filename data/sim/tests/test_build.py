@@ -43,7 +43,8 @@ def early(tmp_path_factory: pytest.TempPathFactory, osm_market: Market) -> Path:
 
 
 def test_a_build_writes_setup_s_tables_then_the_loop_s_rows(early: Path) -> None:
-    assert not _rows(early, "stock_day")  # the opening's, before the warm-up: not a build's
+    assert {r["day"] for r in _rows(early, "stock_day")} == {"2023-01-01", "2023-01-02", "2023-01-03"}
+    assert _rows(early, "stock_movement")
     assert len(_rows(early, "store")) > 10_000 and _rows(early, "promotion")
     days = {r["ordered_on"] for r in _rows(early, "sales_order")}
     assert days == {"2023-01-01", "2023-01-02", "2023-01-03"}  # the web and the own shops order on a holiday too
@@ -52,7 +53,7 @@ def test_a_build_writes_setup_s_tables_then_the_loop_s_rows(early: Path) -> None
 
 
 def test_the_end_renders_the_state_tables_meta_the_checkpoint_and_build_json(early: Path) -> None:
-    empty = ("pos_loan", "pos_pilot_assignment", "pos_placement_decision")  # no display before the first month-end
+    empty = ("pos_loan", "pos_pilot_assignment", "pos_placement_decision", "stockout")
     for table in STATE_TABLES:  # (G2 S2.3), no pilot outside a pilot-mode build (G2 S2.6): the file, with no row
         assert _rows(early, table) or table in empty, table
     assert all((early / f"{table}.csv").is_file() for table in empty)

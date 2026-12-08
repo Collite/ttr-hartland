@@ -60,7 +60,7 @@ def run(world: WorldConfig | None = None, stories: StoriesConfig | None = None, 
         geography = reference.build(out, world)
         org = org_setup.build(out, world, stories, geography)
         products = portfolio.build(out, world, stories)
-        covers = policies.stock_policies(out, world, products)
+        covers = policies.stock_policies(out, world, products, stories.anomaly("A-3"))
         policies.rules(out, world, owner=org.actors[SALES].employee_id)
         assets, counters, pos_terms = policies.pos(out, world, stories, geography)
         policies.fleet(out, world)

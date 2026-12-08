@@ -23,8 +23,8 @@ before `history.first_day`).
   visits, their orders and the counts, which move the `World` (nothing else is written, and every draw is the visit's
   or the prompt's own: no prompt is made before the data, so their memory starts with it);
 - 4 `orders`: the customers' asks, then the baskets' orders, priced (`loop.orders`);
-- 5 `supply`, 6 `delivery` (G3), 7 `finance`, 8 `shops` (G4), 8b `documents` (DOC): stubs, called and returning
-  nothing;
+- 5 `supply`: allocate released orders, replenish from the weekly plan, receive due factory deliveries and roll stock;
+- 6 `delivery` (G3), 7 `finance`, 8 `shops` (G4), 8b `documents` (DOC): stubs, called and returning nothing;
 - the period ends (`periods`), on the last calendar day of each: a quarter's runs `quarter_end.roll_lists` — M+1's
   channel lists need Q+1's standard list — then `month_end.close` (its last step the point of sale's: the displays,
   the asset ledger, G2 S2.3), then `quarter_end.roll_budgets`, which reads the
@@ -52,7 +52,7 @@ import numpy as np
 
 from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import month_end, quarter_end
-from hartland_sim.loop import acquisition, demand, orders, pilot
+from hartland_sim.loop import acquisition, demand, orders, pilot, supply
 from hartland_sim.loop.field import (
     Crew,
     calls,
@@ -115,6 +115,11 @@ class Report:
         held["days"] += 1
         held["seconds"] += seconds  # type: ignore[assignment]  # a Counter holds the float too
 
+    def timed_supply(self, day: date, started: float) -> None:
+        held = self.quarters.setdefault(quarter(day), Counter())
+        elapsed = round((time.perf_counter() - started) * 1_000_000)
+        held["supply_max_us"] = max(held["supply_max_us"], elapsed)
+
     def add(self, day: date, done: orders.Day) -> None:
         held = self.quarters.setdefault(quarter(day), Counter())
         held["orders"] += done.orders
@@ -133,6 +138,7 @@ class Today:
     temps: Array
     shares: demand.Shares
     events: list[demand.BasketReady] = field(default_factory=list)
+    picks: list[supply.PickOrder] = field(default_factory=list)
 
 
 @dataclass
@@ -146,6 +152,8 @@ class Loop:
     reps: acquisition.Reps
     desk: orders.Desk
     closing: Closing
+    replenishment: supply.Replenishment
+    inbound: supply.Inbound
     climate: Climate
     crew: Crew
     rulebook: Rulebook
@@ -160,6 +168,10 @@ class Loop:
         if state is None:
             raise ValueError("the World has no demand state (setup makes it)")
         rules = Rules.of(world, config, stories)
+        closing = Closing.of(world, config, stories, skus, rules)
+        replenishment = supply.Replenishment.of(config, stories, skus)
+        if not world.stock_plan:
+            month_end_hook.first_stock_plan(world, closing, world.day + timedelta(days=1))
         return cls(
             world,
             config,
@@ -167,7 +179,9 @@ class Loop:
             demand.Terms.of(state, stories),
             acquisition.Reps.of(world, stories),
             orders.Desk.of(world, rules, config),
-            Closing.of(world, config, stories, skus, rules),
+            closing,
+            replenishment,
+            supply.Inbound.of(replenishment.dcs),
             Climate.load(),
             Crew.of(world, config, stories),
             Rulebook.of(world, config, stories),
@@ -263,10 +277,25 @@ class Loop:
         self.output.append(day, "rep_prompt", (prompt_row(p, day) for p in briefed))
 
     def orders(self, day: date) -> None:
-        self.report.add(day, orders.step(self.world, self.desk, day, self.today.events, self.output))
+        done = orders.step(self.world, self.desk, day, self.today.events, self.output)
+        self.today.picks = done.picks
+        self.report.add(day, done)
 
     def supply(self, day: date) -> None:
-        """Step 5: G3 S3.1."""
+        started = time.perf_counter()
+        world, output = self.world, self.output
+        written = output.writes(day)
+        for name, rows in (
+            ("stock_movement", supply.launch_stock(world, self.replenishment, day, write=written)),
+            ("stock_movement", supply.pick_day(world, day, self.today.picks, write=written).movements),
+        ):
+            output.append(day, name, rows)
+        supply.reorder_if_monday(world, self.replenishment, day, write=written)
+        for table, rows in supply.receive_due(world, self.inbound, day, write=written).items():
+            output.append(day, table, rows)
+        if written:
+            output.append(day, "stock_day", supply.roll_stock_day(world, self.replenishment, day))
+        self.report.timed_supply(day, started)
 
     def delivery(self, day: date) -> None:
         """Step 6: G3 S3.2–S3.3."""

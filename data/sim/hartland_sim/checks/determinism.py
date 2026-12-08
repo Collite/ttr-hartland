@@ -9,8 +9,9 @@ checkpoint: a restored `World` pickles equal, not byte-identical (⚑R201-B, `wo
     give-aways, the rep prompts of `generated_on` ≤ `day` (classified on that day);
   - the agreements, conditions, price lists (with their prices), weather and asset purchases (`asset_register`) from a
     day ≤ `day`;
-  - the plan rows made by `day` (a row of month M, version v is made on the day before M − (E − v) months, E the
-    months the roll plans).
+  - the sales plan rows made by `day` (a row of month M, version v is made on the day before M − (E − v) months,
+    E the months the roll plans), and supply plan rows issued on the preceding month-end;
+  - the stock snapshots, movements, inbound trips and goods receipts (with their lines) through `day`.
   The tables a build's end renders (the state tables, the promotions' status) and its own files (`_sim_meta`,
   `_sim_checkpoint`) are not closed documents. Each table's rows count as a sorted list of their text, so the order
   they were appended in does not.
@@ -77,9 +78,15 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         "rep_prompt": lambda row: row["generated_on"] <= last,  # generated and classified on its day (G2 S2.2)
         "asset_register": lambda row: row["acquired_on"] <= last,  # setup's, then a purchase's on its day (G2 S2.3)
         "sales_plan": made,
+        "supply_plan": lambda row: date.fromisoformat(row["month"]) - timedelta(days=1) <= day,
+        "goods_receipt": lambda row: row["received_on"] <= last,
+        "inbound_transport": lambda row: row["day"] <= last,
+        "stock_day": lambda row: row["day"] <= last,
+        "stock_movement": lambda row: row["day"] <= last,
     }
     keys = {
         "sales_order": "sales_order_id",
+        "goods_receipt": "goods_receipt_id",
         "visit": "visit_id",
         "standard_price_list": "standard_price_list_id",
         "channel_price_list": "channel_price_list_id",
@@ -92,6 +99,7 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
             out[name], ids[name] = _digest(path, keep, keys.get(name))
     children = {  # a child's rows by its parent's kept ids, and its own ids when a grandchild needs them
         "sales_order_line": ("sales_order", "sales_order_id", "sales_order_line_id"),
+        "goods_receipt_line": ("goods_receipt", "goods_receipt_id", None),
         "sales_order_line_discount": ("sales_order_line", "sales_order_line_id", None),
         "standard_price": ("standard_price_list", "standard_price_list_id", None),
         "channel_price": ("channel_price_list", "channel_price_list_id", None),
