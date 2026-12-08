@@ -2,10 +2,11 @@ from datetime import date
 
 import pytest
 
-from hartland_sim.config import Capacity
+from hartland_sim.config import Capacity, WorldConfig
 from hartland_sim.ids import row_id
-from hartland_sim.loop.routes import DeliveryPoint, PickedCargo, make_shipments
-from hartland_sim.setup.rows import columns
+from hartland_sim.loop.routes import DeliveryPoint, Fleet, PickedCargo, make_shipments
+from hartland_sim.setup.policies import fleet as setup_fleet
+from hartland_sim.setup.rows import columns, tables
 
 DC, POINT = 11, 12
 LIMIT = Capacity(cases=120, kg=900)
@@ -68,3 +69,24 @@ def test_held_or_unpicked_orders_emit_no_shipment_and_retries_use_the_actual_pic
     (shipping,) = make_shipments(order(thursday), TARGET, goods, LIMIT, picked_on=date(2024, 1, 5), first_sequence=2)
     assert shipping.planned_day == date(2024, 1, 8)
     assert shipping.shipment_id == row_id("shipment", order_no=order(thursday)["order_no"], seq=2)
+
+
+def test_fleet_uses_the_committed_carriers_and_omits_unavailable_vehicles() -> None:
+    world = WorldConfig.load()
+    district = row_id("site", code="DC-MODRICE")
+    out = tables()
+    setup_fleet(out, world)
+    fleet = Fleet.of(out["carrier"], out["vehicle"])
+    expected_carriers = {row["carrier_id"] for row in out["carrier"] if row["dc_site_id"] == district}
+    vehicles = fleet.available(district)
+
+    assert len(vehicles) == 27 and len(expected_carriers) == 3
+    assert {v.carrier_id for v in vehicles} == expected_carriers
+    assert set(v.capacity for v in vehicles) == set(world.delivery.capacity.values())
+    blocked = vehicles[0].vehicle_id
+    assert fleet.available(district, unavailable={blocked}) == tuple(v for v in vehicles if v.vehicle_id != blocked)
+    assert fleet.available(404) == ()
+    source = next(row for row in out["carrier"] if row["carrier_id"] == vehicles[0].carrier_id)
+    assert (
+        vehicles[0].route_cost(20, 3) == source["rate_base"] + 20 * source["rate_per_km"] + 3 * source["rate_per_stop"]
+    )

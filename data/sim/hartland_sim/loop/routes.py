@@ -1,6 +1,7 @@
 """Shipment preparation and fleet access for the offline delivery planner."""
 
-from collections.abc import Iterator, Sequence
+from collections import defaultdict
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from math import floor, isfinite
@@ -9,6 +10,7 @@ from hartland_sim.config import Capacity
 from hartland_sim.dates import next_working_day
 from hartland_sim.ids import row_id
 from hartland_sim.loop.pricing import milli
+from hartland_sim.loop.vrp import Vehicle
 from hartland_sim.setup.rows import Row, row
 
 
@@ -123,3 +125,33 @@ def make_shipments(
         )
         for sequence, load in enumerate(_loads(cargo, capacity), start=first_sequence)
     ]
+
+
+@dataclass(frozen=True, slots=True)
+class Fleet:
+    """The available outbound truck and van roster, assembled from the setup tables."""
+
+    by_dc: Mapping[int, tuple[Vehicle, ...]]
+
+    @classmethod
+    def of(cls, carriers: Sequence[Row], vehicles: Sequence[Row]) -> "Fleet":
+        contracts = {carrier["carrier_id"]: carrier for carrier in carriers if carrier["dc_site_id"] is not None}
+        grouped: defaultdict[int, list[Vehicle]] = defaultdict(list)
+        for vehicle in vehicles:
+            contract = contracts.get(vehicle["carrier_id"])
+            if contract is None:
+                continue
+            grouped[contract["dc_site_id"]].append(
+                Vehicle(
+                    vehicle["vehicle_id"],
+                    Capacity(vehicle["capacity_cases"], vehicle["capacity_kg"]),
+                    rate_base=contract["rate_base"],
+                    rate_per_km=contract["rate_per_km"],
+                    rate_per_stop=contract["rate_per_stop"],
+                    carrier_id=contract["carrier_id"],
+                )
+            )
+        return cls({dc: tuple(held) for dc, held in grouped.items()})
+
+    def available(self, dc_site_id: int, *, unavailable: Collection[int] = ()) -> tuple[Vehicle, ...]:
+        return tuple(v for v in self.by_dc.get(dc_site_id, ()) if v.vehicle_id not in unavailable)

@@ -49,6 +49,13 @@ class Stop:
 class Vehicle:
     vehicle_id: int
     capacity: Capacity
+    rate_base: float = 0.0
+    rate_per_km: float = 0.0
+    rate_per_stop: float = 0.0
+    carrier_id: int | None = None
+
+    def route_cost(self, road_km: float, stops: int) -> float:
+        return self.rate_base + road_km * self.rate_per_km + stops * self.rate_per_stop
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,9 +169,12 @@ def _consolidate(geometry: _Geometry, capacities: tuple[Capacity, ...], dc: int,
     return list(loads.values())
 
 
-def _assign(loads: Sequence[_Load], vehicles: Sequence[Vehicle]) -> dict[int, int]:
-    """Assign as many loads as possible, keeping input vehicle preference where feasible."""
-    options = [tuple(i for i, vehicle in enumerate(vehicles) if load.fits(vehicle.capacity)) for load in loads]
+def _assign(loads: Sequence[_Load], distances: Sequence[float], vehicles: Sequence[Vehicle]) -> dict[int, int]:
+    """Assign as many loads as possible, preferring the cheapest eligible vehicles."""
+    options = []
+    for load, distance in zip(loads, distances, strict=True):
+        eligible = (i for i, vehicle in enumerate(vehicles) if load.fits(vehicle.capacity))
+        options.append(sorted(eligible, key=lambda i: vehicles[i].route_cost(distance, len(load.stops))))
     assigned: dict[int, int] = {}  # vehicle index -> load index
 
     def use(load: int, tried: set[int]) -> bool:
@@ -180,8 +190,8 @@ def _assign(loads: Sequence[_Load], vehicles: Sequence[Vehicle]) -> dict[int, in
                     return True
         return False
 
-    for load in sorted(range(len(loads)), key=lambda i: (len(options[i]), -loads[i].cases, -loads[i].weight_kg)):
-        use(load, set())
+    for index in sorted(range(len(loads)), key=lambda i: (len(options[i]), -loads[i].cases, -loads[i].weight_kg)):
+        use(index, set())
     return assigned
 
 
@@ -217,12 +227,13 @@ def plan_routes(
     )
     capacities = tuple(dict.fromkeys(vehicle.capacity for vehicle in vehicles))
     loads = _consolidate(geometry, capacities, dc_site_id, day)
-    allocated = _assign(loads, vehicles)
+    paths = [geometry.improve(load.stops) for load in loads]
+    distances = [geometry.distance(path) for path in paths]
+    allocated = _assign(loads, distances, vehicles)
     routes = []
     for vehicle, load in sorted(allocated.items()):
-        path = geometry.improve(loads[load].stops)
-        arrivals = geometry.schedule(path, require_windows=False)
+        arrivals = geometry.schedule(paths[load], require_windows=False)
         assert arrivals is not None
-        routes.append(RoutePlan(vehicles[vehicle].vehicle_id, arrivals, geometry.distance(path)))
+        routes.append(RoutePlan(vehicles[vehicle].vehicle_id, arrivals, distances[load]))
     routed = {stop.shipment_id for route in routes for stop in route.stops}
     return Plan(tuple(routes), tuple(stop.shipment_id for stop in ordered if stop.shipment_id not in routed))

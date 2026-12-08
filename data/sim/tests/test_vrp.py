@@ -90,3 +90,19 @@ def test_impossible_window_is_flagged_and_excess_load_stays_visible() -> None:
     (planned,) = route.stops
     assert planned.shipment_id == 1 and planned.window_missed
     assert result.unassigned == (2,)
+
+
+def test_routes_choose_the_cheapest_eligible_vehicle_for_their_distance() -> None:
+    depot = (50.0, 15.0)
+    high_base = Vehicle(50, Capacity(50, 500), rate_base=300, rate_per_km=10, rate_per_stop=1)
+    low_base = Vehicle(51, Capacity(50, 500), rate_base=100, rate_per_km=40, rate_per_stop=1)
+    undersized = Vehicle(52, Capacity(2, 20))
+    vehicles = [high_base, undersized, low_base]
+
+    def vehicle_at(east: float) -> int:
+        stops = [Stop(1, (50.0, east), 3, 30, (None, None), 5)]
+        (route,) = plan_routes(depot, stops, vehicles, dc_site_id=7, day=DAY).routes
+        return route.vehicle_id
+
+    assert vehicle_at(15.005) == low_base.vehicle_id
+    assert vehicle_at(15.1) == high_base.vehicle_id
