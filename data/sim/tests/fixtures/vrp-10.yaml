@@ -1,0 +1,18 @@
+# Two five-stop arms from the depot. A capacity of 50 cases requires at least two
+# routes, and the farthest stop on each arm gives a 37.2 km round-trip lower bound.
+depot: [50.0000, 15.0000]
+optimal_road_km: 37.2
+vehicles:
+  - {id: 101, cases: 50, kg: 400}
+  - {id: 102, cases: 50, kg: 400}
+stops:
+  - {id: 1, coordinates: [50.0000, 14.9800], cases: 10, kg: 50, window: [360, 540], unload: 5}
+  - {id: 2, coordinates: [50.0000, 14.9600], cases: 10, kg: 50, window: [360, 540], unload: 5}
+  - {id: 3, coordinates: [50.0000, 14.9400], cases: 10, kg: 50, window: [360, 540], unload: 5}
+  - {id: 4, coordinates: [50.0000, 14.9200], cases: 10, kg: 50, window: [360, 540], unload: 5}
+  - {id: 5, coordinates: [50.0000, 14.9000], cases: 10, kg: 50, window: [360, 540], unload: 5}
+  - {id: 6, coordinates: [50.0000, 15.0200], cases: 10, kg: 50, window: [600, 720], unload: 5}
+  - {id: 7, coordinates: [50.0000, 15.0400], cases: 10, kg: 50, window: [600, 720], unload: 5}
+  - {id: 8, coordinates: [50.0000, 15.0600], cases: 10, kg: 50, window: [600, 720], unload: 5}
+  - {id: 9, coordinates: [50.0000, 15.0800], cases: 10, kg: 50, window: [600, 720], unload: 5}
+  - {id: 10, coordinates: [50.0000, 15.1000], cases: 10, kg: 50, window: [600, 720], unload: 5}
