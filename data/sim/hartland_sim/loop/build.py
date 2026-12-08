@@ -64,7 +64,7 @@ from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import quarter_start
 from hartland_sim.evaluation import admit
 from hartland_sim.io.csv_writer import CsvWriter
-from hartland_sim.io.delivery_costs import LINE_BACKUP, SALES_LINES, DeliveryCosts
+from hartland_sim.io.delivery_costs import LINE_BACKUP, LINE_PARTIAL, SALES_LINES, DeliveryCosts
 from hartland_sim.loop import pilot as pilots
 from hartland_sim.loop.day import Loop, Report
 from hartland_sim.loop.routes import DeliveryTerms
@@ -301,6 +301,7 @@ def _recover(run: Path, done: date) -> date | None:
     if backup.exists():
         files[SALES_LINES] = run / SALES_LINES
         backup.replace(files[SALES_LINES])
+    (run / LINE_PARTIAL).unlink(missing_ok=True)
     for name, file in files.items():
         if name in sizes:
             os.truncate(file, sizes[name])

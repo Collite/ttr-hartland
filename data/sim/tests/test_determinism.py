@@ -326,3 +326,20 @@ def test_another_master_seed_builds_another_world(tmp_path: Path, osm_market: Ma
     for table in ("sales_order", "sales_order_line", "weather_daily", "customer_condition", "standard_price"):
         assert other[table] != ours[table], table
     assert Meta.load(run).build_id != story_world.meta.build_id
+
+
+def test_closed_route_stops_use_route_day_and_line_cost_can_change_after_the_cut(tmp_path: Path) -> None:
+    short = _run(tmp_path / "short", [["1", "2024-02-01"]])
+    long = _run(tmp_path / "long", [["1", "2024-02-01"]])
+    for run, later in ((short, []), (long, [["2", "2024-02-03"]])):
+        _write(run, "route", ["route_id", "day"], [["1", "2024-02-02"], *later])
+        _write(run, "route_stop", ["route_id", "seq"], [["1", "1"], *([["2", "1"]] if later else [])])
+        _write(run, "shipment", ["shipment_id", "planned_day"], [["1", "2024-02-02"], *later])
+        _write(
+            run,
+            "sales_order_line",
+            ["sales_order_line_id", "sales_order_id", "qty_cases", "delivery_cost_case"],
+            [["11", "1", "2.000", "15.00" if later else ""]],
+        )
+    assert closed(short, date(2024, 2, 2)) == closed(long, date(2024, 2, 2))
+    assert closed(short, date(2024, 2, 3)) != closed(long, date(2024, 2, 3))

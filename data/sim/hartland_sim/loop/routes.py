@@ -353,7 +353,7 @@ def dispatch(
         for shipment in made:
             state.shipments.setdefault(shipment.planned_day, []).append(shipment)
             result.rows["shipment"].append(shipment.csv_row())
-    state.retry_headers = {line: headers[line] for line in pending_retries if line in headers}
+    state.retry_headers = {line: header for line, header in headers.items() if line in pending_retries}
     open_orders = {header["sales_order_id"] for header in state.retry_headers.values()}
     state.sequences = {order: seq for order, seq in state.sequences.items() if order in open_orders}
 

@@ -12,6 +12,7 @@ from types import TracebackType
 from hartland_sim.loop.pricing import milli
 
 SALES_LINES = "sales_order_line.csv"
+LINE_PARTIAL = "sales_order_line.delivery-partial"
 LINE_BACKUP = ".sales_order_line.before-delivery-costs"
 
 
@@ -43,7 +44,7 @@ class DeliveryCosts:
         if db is None:
             return
         path = run / SALES_LINES
-        pending = path.with_suffix(".delivery-partial")
+        pending = run / LINE_PARTIAL
         try:
             self._rewrite(db, path, pending)
             if recoverable:
@@ -72,7 +73,9 @@ class DeliveryCosts:
                     if line_id in charges:
                         # sales_pl multiplies this rate by ordered cases, including any unpicked part.
                         cases = milli(float(cells[quantity]))
-                        cells[cost] = f"{charges[line_id] * 10 / cases:.2f}"
+                        cents, remainder = divmod(charges[line_id] * 1000, cases)
+                        cents += int(remainder * 2 > cases or (remainder * 2 == cases and cents % 2 == 1))
+                        cells[cost] = f"{cents // 100}.{cents % 100:02d}"
                 writer.writerows(batch)
             if remaining:
                 raise ValueError(f"{remaining} planned delivery costs have no sales order line")

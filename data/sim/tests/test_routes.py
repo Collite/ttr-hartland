@@ -1,10 +1,22 @@
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from hartland_sim.config import Capacity, WorldConfig
 from hartland_sim.ids import row_id
-from hartland_sim.loop.routes import DeliveryPoint, Fleet, PickedCargo, make_shipments, render_route
+from hartland_sim.io.delivery_costs import SALES_LINES, DeliveryCosts
+from hartland_sim.loop import build as builder
+from hartland_sim.loop.routes import (
+    DeliveryPoint,
+    DeliveryState,
+    DeliveryTerms,
+    Fleet,
+    PickedCargo,
+    dispatch,
+    make_shipments,
+    render_route,
+)
 from hartland_sim.loop.vrp import PlannedStop, RoutePlan, Vehicle
 from hartland_sim.setup.policies import fleet as setup_fleet
 from hartland_sim.setup.rows import columns, tables
@@ -113,3 +125,41 @@ def test_planned_route_exports_frozen_rows_and_allocates_the_cost_by_picked_case
     assert rendered.stops[0]["shipment_id"] == shipment.csv_row()["shipment_id"]
     assert rendered.stops[0]["window_from"] == "06:00"
     assert rendered.line_cost_cents == {1: 6000, 2: 18000}
+
+
+def test_a_failed_prolong_restores_sales_lines_before_its_delivery_cost_rewrite(tmp_path: Path) -> None:
+    sales = tmp_path / SALES_LINES
+    original = "sales_order_line_id,qty_cases,delivery_cost_case\n1,2.000,\n"
+    sales.write_text(original, encoding="utf-8")
+    cutoff = date(2024, 1, 4)
+    builder._mark(tmp_path, cutoff)
+    with sales.open("a", encoding="utf-8") as out:
+        out.write("2,4.000,\n")
+    with DeliveryCosts() as costs:
+        costs.add({1: 159, 2: 1000})
+        costs.apply(tmp_path, recoverable=True)
+    assert sales.read_text(encoding="utf-8").splitlines()[1:] == ["1,2.000,0.80", "2,4.000,2.50"]
+    assert builder._recover(tmp_path, cutoff) == cutoff
+    assert sales.read_text(encoding="utf-8") == original
+
+
+def test_a_friday_order_and_sunday_retry_share_monday_s_fleet_and_keep_distinct_shipments() -> None:
+    terms = DeliveryTerms(
+        {POINT: TARGET},
+        {DC: (50.0, 15.0)},
+        {71: 5},
+        Fleet({DC: (Vehicle(21, LIMIT, rate_base=120, carrier_id=6),)}),
+        {DC: LIMIT},
+    )
+    state = DeliveryState()
+    fri = date(2024, 1, 5)
+    header = order(fri)
+    shipment_one = dispatch(fri, state, terms, {1: header}, [{"ref_id": 1, "sku_id": 71, "qty_cases": -60}], {1})
+    shipment_two = dispatch(date(2024, 1, 7), state, terms, {}, [{"ref_id": 1, "sku_id": 71, "qty_cases": -25}], ())
+    one, two = shipment_one.rows["shipment"][0], shipment_two.rows["shipment"][0]
+    assert one["shipment_id"] != two["shipment_id"] and one["sales_order_id"] == two["sales_order_id"] == 9
+    assert one["planned_day"] == two["planned_day"] == date(2024, 1, 8)
+    assert len(shipment_two.rows["route"]) == 1
+    assert {stop["shipment_id"] for stop in shipment_two.rows["route_stop"]} == {one["shipment_id"], two["shipment_id"]}
+    assert shipment_two.cost_totals == {1: 12000}
+    assert not state.shipments and not state.retry_headers and not state.sequences

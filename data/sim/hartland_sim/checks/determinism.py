@@ -11,7 +11,9 @@ checkpoint: a restored `World` pickles equal, not byte-identical (⚑R201-B, `wo
     day ≤ `day`;
   - the sales plan rows made by `day` (a row of month M, version v is made on the day before M − (E − v) months,
     E the months the roll plans), and supply plan rows issued on the preceding month-end;
-  - the stock snapshots, movements, inbound trips and goods receipts (with their lines) through `day`.
+  - the stock snapshots, movements, inbound trips and goods receipts (with their lines) through `day`;
+  - the shipments, routes and planned stops through `day`. Delivery cost on an order line is mutable as later
+    shipments of that line are routed, so the closed-line hash excludes that column.
   The tables a build's end renders (the state tables, the promotions' status) and its own files (`_sim_meta`,
   `_sim_checkpoint`) are not closed documents. Each table's rows count as a sorted list of their text, so the order
   they were appended in does not.
@@ -37,13 +39,19 @@ def hashes(run: Path) -> dict[str, str]:
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(run.glob("*.csv"))}
 
 
-def _digest(path: Path, keep: Keep | None = None, column: str | None = None) -> tuple[str, set[str]]:
+def _digest(
+    path: Path, keep: Keep | None = None, column: str | None = None, *, mutable: str | None = None
+) -> tuple[str, set[str]]:
     """The sha256 of `path`'s rows that `keep` keeps (module docstring), and their values of `column` — the ids the
     children's rows are kept by, collected in the same pass (none without a `column`)."""
     with path.open(encoding="utf-8", newline="") as source:
         reader = csv.reader(source)
         header = next(reader, [])
         rows = [row for row in reader if keep is None or keep(dict(zip(header, row, strict=True)))]
+    if mutable in header:
+        changed = header.index(mutable)
+        for row in rows:
+            row[changed] = ""
     out = hashlib.sha256(",".join(header).encode() + b"\n")
     for row in sorted(rows):
         out.update("\x1f".join(row).encode() + b"\n")
@@ -83,10 +91,13 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         "inbound_transport": lambda row: row["day"] <= last,
         "stock_day": lambda row: row["day"] <= last,
         "stock_movement": lambda row: row["day"] <= last,
+        "shipment": lambda row: row["planned_day"] <= last,
+        "route": lambda row: row["day"] <= last,
     }
     keys = {
         "sales_order": "sales_order_id",
         "goods_receipt": "goods_receipt_id",
+        "route": "route_id",
         "visit": "visit_id",
         "standard_price_list": "standard_price_list_id",
         "channel_price_list": "channel_price_list_id",
@@ -100,6 +111,7 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
     children = {  # a child's rows by its parent's kept ids, and its own ids when a grandchild needs them
         "sales_order_line": ("sales_order", "sales_order_id", "sales_order_line_id"),
         "goods_receipt_line": ("goods_receipt", "goods_receipt_id", None),
+        "route_stop": ("route", "route_id", None),
         "sales_order_line_discount": ("sales_order_line", "sales_order_line_id", None),
         "standard_price": ("standard_price_list", "standard_price_list_id", None),
         "channel_price": ("channel_price_list", "channel_price_list_id", None),
@@ -110,7 +122,12 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
     for name, (parent, column, key) in children.items():
         path = run / f"{name}.csv"
         if path.is_file() and (parent in by_date or parent in ids):  # discounts without the lines' file: whole, below
-            out[name], ids[name] = _digest(path, _within(column, ids.get(parent, set())), key)
+            out[name], ids[name] = _digest(
+                path,
+                _within(column, ids.get(parent, set())),
+                key,
+                mutable="delivery_cost_case" if name == "sales_order_line" else None,
+            )
     for path in sorted(run.glob("*.csv")):
         name = path.stem
         if name not in out and name not in RENDERED and path.name not in OWN:

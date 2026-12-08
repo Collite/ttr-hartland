@@ -24,7 +24,8 @@ before `history.first_day`).
   or the prompt's own: no prompt is made before the data, so their memory starts with it);
 - 4 `orders`: the customers' asks, then the baskets' orders, priced (`loop.orders`);
 - 5 `supply`: allocate released orders, replenish from the weekly plan, receive due factory deliveries and roll stock;
-- 6 `delivery` (G3), 7 `finance`, 8 `shops` (G4), 8b `documents` (DOC): stubs, called and returning nothing;
+- 6 `delivery`: ship picked orders and plan the next operating day;
+- 7 `finance`, 8 `shops` (G4), 8b `documents` (DOC): stubs, called and returning nothing;
 - the period ends (`periods`), on the last calendar day of each: a quarter's runs `quarter_end.roll_lists` — M+1's
   channel lists need Q+1's standard list — then `month_end.close` (its last step the point of sale's: the displays,
   the asset ledger, G2 S2.3), then `quarter_end.roll_budgets`, which reads the
