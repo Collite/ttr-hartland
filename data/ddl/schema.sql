@@ -1152,7 +1152,7 @@ CREATE TABLE hartland.route_stop (
     window_from time,
     window_to time,
     actual_arrival timestamptz,
-    status text NOT NULL CHECK (status IN ('delivered', 'late', 'failed', 'moved')),
+    status text NOT NULL CHECK (status IN ('planned', 'delivered', 'late', 'failed', 'moved')),
     CONSTRAINT route_stop_pkey PRIMARY KEY (route_stop_id),
     CONSTRAINT route_stop_route_id_seq_key UNIQUE (route_id, seq),
     CONSTRAINT route_stop_route_id_fkey FOREIGN KEY (route_id) REFERENCES hartland.route (route_id) DEFERRABLE INITIALLY DEFERRED,

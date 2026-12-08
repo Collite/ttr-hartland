@@ -324,9 +324,12 @@ class Day:
     refused: Counter[str] = field(default_factory=Counter)  # by `Refusal.reason`
     held: Counter[str] = field(default_factory=Counter)  # the held orders by `hold_reason`
     picks: list[PickOrder] = field(default_factory=list)
+    delivery_orders: dict[int, Row] = field(default_factory=dict)
 
 
-def step(world: World, desk: Desk, day: date, events: Sequence[BasketReady], output: Output) -> Day:
+def step(
+    world: World, desk: Desk, day: date, events: Sequence[BasketReady], output: Output, *, deliver: bool = False
+) -> Day:
     """The day's asks, then its baskets' orders (module docstring), the rows written through `output`."""
     done = Day()
     write = output.writes(day)
@@ -364,6 +367,10 @@ def step(world: World, desk: Desk, day: date, events: Sequence[BasketReady], out
         discounts += made.discounts
         if made.status == "released":
             done.picks.append(pick_order(world, desk, event, made, order_no(customer.code, day, n)))
+            if deliver and made.head is not None:
+                done.delivery_orders.update(
+                    dict.fromkeys((line["sales_order_line_id"] for line in made.lines), made.head)
+                )
         if made.status == "held" and made.hold_reason:
             done.held[made.hold_reason] += 1
     done.orders = len(events)

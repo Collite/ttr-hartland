@@ -4,7 +4,8 @@ import pytest
 
 from hartland_sim.config import Capacity, WorldConfig
 from hartland_sim.ids import row_id
-from hartland_sim.loop.routes import DeliveryPoint, Fleet, PickedCargo, make_shipments
+from hartland_sim.loop.routes import DeliveryPoint, Fleet, PickedCargo, make_shipments, render_route
+from hartland_sim.loop.vrp import PlannedStop, RoutePlan, Vehicle
 from hartland_sim.setup.policies import fleet as setup_fleet
 from hartland_sim.setup.rows import columns, tables
 
@@ -90,3 +91,25 @@ def test_fleet_uses_the_committed_carriers_and_omits_unavailable_vehicles() -> N
     assert (
         vehicles[0].route_cost(20, 3) == source["rate_base"] + 20 * source["rate_per_km"] + 3 * source["rate_per_stop"]
     )
+
+
+def test_planned_route_exports_frozen_rows_and_allocates_the_cost_by_picked_cases() -> None:
+    day = date(2024, 1, 5)
+    stock = [PickedCargo(1, 20, 2), PickedCargo(2, 60, 2)]
+    (shipment,) = make_shipments(order(date(2024, 1, 4)), TARGET, stock, LIMIT)
+    vehicle = Vehicle(5, LIMIT, rate_base=100, rate_per_km=10, rate_per_stop=20, carrier_id=6)
+    scheduled = RoutePlan(5, (PlannedStop(shipment.shipment_id, 380.5, False),), 12.02)
+
+    rendered = render_route(day, DC, scheduled, vehicle, {shipment.shipment_id: shipment})
+
+    assert tuple(rendered.route) == columns("route")
+    assert tuple(rendered.stops[0]) == columns("route_stop")
+    assert rendered.route["version"] == 1 and rendered.route["status"] == "planned"
+    assert rendered.route["planned_departure"].isoformat() == "2024-01-05T05:00:00+01:00"
+    assert rendered.route["planned_km"] == 12 and rendered.route["planned_cost"] == 240
+    assert rendered.route["actual_km"] is None and rendered.route["actual_cost"] is None
+    assert rendered.stops[0]["planned_arrival"].isoformat() == "2024-01-05T06:20:30+01:00"
+    assert rendered.stops[0]["actual_arrival"] is None and rendered.stops[0]["status"] == "planned"
+    assert rendered.stops[0]["shipment_id"] == shipment.csv_row()["shipment_id"]
+    assert rendered.stops[0]["window_from"] == "06:00"
+    assert rendered.line_cost_cents == {1: 6000, 2: 18000}

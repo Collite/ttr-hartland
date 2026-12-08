@@ -64,8 +64,10 @@ from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import quarter_start
 from hartland_sim.evaluation import admit
 from hartland_sim.io.csv_writer import CsvWriter
+from hartland_sim.io.delivery_costs import LINE_BACKUP, SALES_LINES, DeliveryCosts
 from hartland_sim.loop import pilot as pilots
 from hartland_sim.loop.day import Loop, Report
+from hartland_sim.loop.routes import DeliveryTerms
 from hartland_sim.loop.warmup import Output
 from hartland_sim.protocol import Protocol
 from hartland_sim.rng import using_master_seed
@@ -137,11 +139,22 @@ def build(
     made = setup(world, stories, market)
     made.world.pilot = held
     timings = {"setup": time.perf_counter() - started}
-    with using_master_seed(world.master_seed), CsvWriter(run) as writer:
+    with using_master_seed(world.master_seed), CsvWriter(run) as writer, DeliveryCosts() as costs:
         writer.write_all({name: rows for name, rows in made.tables.items() if name != "stock_day"})
-        loop = Loop.of(made.world, world, stories, made.portfolio.skus, Output.of(writer, world))
+        writer.close()  # Read the same exported input precision a prolong sees.
+        loop = Loop.of(
+            made.world,
+            world,
+            stories,
+            made.portfolio.skus,
+            Output.of(writer, world),
+            delivery_terms=_delivery_terms(run),
+            delivery_costs=costs,
+        )
         mark = time.perf_counter()
         loop.until(until)
+        writer.close()
+        costs.apply(run)
         timings["loop"] = time.perf_counter() - mark
     mark = time.perf_counter()
     meta = _end(run, loop, world, stories)
@@ -201,10 +214,20 @@ def prolong(run: Path, until: date, world: WorldConfig | None = None, stories: S
     skus = portfolio_setup.build(tables(), world, stories).skus
     timings: dict[str, float] = {}
     _mark(run, since)
-    with using_master_seed(world.master_seed), CsvWriter(run) as writer:
-        loop = Loop.of(state, world, stories, skus, Output.of(writer, world))
+    with using_master_seed(world.master_seed), CsvWriter(run) as writer, DeliveryCosts() as costs:
+        loop = Loop.of(
+            state,
+            world,
+            stories,
+            skus,
+            Output.of(writer, world),
+            delivery_terms=_delivery_terms(run),
+            delivery_costs=costs,
+        )
         mark = time.perf_counter()
         loop.until(until)
+        writer.close()
+        costs.apply(run, recoverable=True)
         timings["loop"] = time.perf_counter() - mark
     mark = time.perf_counter()
     meta = _end(run, loop, world, stories, since)
@@ -212,6 +235,14 @@ def prolong(run: Path, until: date, world: WorldConfig | None = None, stories: S
     timings["total"] = time.perf_counter() - started
     _report(run, meta, loop.report, timings, null, until, prolonged=True, recovered=recovered)
     return Built(run, meta, loop.report, timings, recovered)
+
+
+def _delivery_terms(run: Path) -> DeliveryTerms:
+    reference = tables()
+    for name in ("site", "sku", "carrier", "vehicle", "delivery_point"):
+        with (run / f"{name}.csv").open(encoding="utf-8", newline="") as source:
+            reference[name].extend(csv.DictReader(source))
+    return DeliveryTerms.of(reference)
 
 
 def _differs(held: Meta, current: Meta) -> list[str]:
@@ -254,15 +285,22 @@ def _recover(run: Path, done: date) -> date | None:
     mark = json.loads(path.read_text(encoding="utf-8"))
     since = date.fromisoformat(mark["from"])
     if since < done:
+        (run / LINE_BACKUP).unlink(missing_ok=True)
         path.unlink()
         return None
     if since > done:
         raise ValueError(f"{run}'s unfinished prolong starts {since}, after its _sim_meta's {done}; build it again")
     sizes: dict[str, int] = mark["sizes"]
     files = {p.name: p for p in sorted(run.glob("*.csv")) if _appended(p)}
+    backup = run / LINE_BACKUP
+    if backup.exists():
+        files[SALES_LINES] = backup
     lost = sorted(name for name, size in sizes.items() if name not in files or files[name].stat().st_size < size)
     if lost:
         raise ValueError(f"{run}'s unfinished prolong cannot be cut back ({', '.join(lost)}); build it again")
+    if backup.exists():
+        files[SALES_LINES] = run / SALES_LINES
+        backup.replace(files[SALES_LINES])
     for name, file in files.items():
         if name in sizes:
             os.truncate(file, sizes[name])
@@ -289,6 +327,7 @@ def _end(run: Path, loop: Loop, world: WorldConfig, stories: StoriesConfig, sinc
     Checkpoint.of(state).save(run, keep=keep)
     meta = opening.meta(world, stories, state.day, state.pilot)
     meta.save(run)
+    (run / LINE_BACKUP).unlink(missing_ok=True)
     (run / PROLONG_MARK).unlink(missing_ok=True)
     return meta
 
@@ -354,6 +393,7 @@ def _report(
         "timings_s": {name: round(seconds, 1) for name, seconds in timings.items()},
         **({"recovered_from": recovered.isoformat()} if recovered else {}),
         **({"audit": audit(run)} if meta.pilot else {}),
+        "delivery": report.delivery,
         "quarters": {
             quarter: {key: round(n, 1) if isinstance(n, float) else n for key, n in sorted(counts.items())}
             for quarter, counts in report.quarters.items()
@@ -365,6 +405,26 @@ def _report(
         held.setdefault("prolongs", []).append(entry)
         entry = held
     path.write_text(json.dumps(entry, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _delivery_report(run, entry)
+
+
+def _delivery_report(run: Path, entry: dict[str, Any]) -> None:
+    daily = {day: values for phase in (entry, *entry.get("prolongs", [])) for day, values in phase["delivery"].items()}
+    if not daily:
+        return
+    days = [(day, info) for day, info in daily.items() if info["planned_day"]]
+    lines = [
+        "# Plán rozvozu",
+        "",
+        "| Den plánu | Den rozvozu | Trasy | Zastávky | Bez souřadnic | Bez trasy | Mimo okno | ms |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for day, info in days:
+        lines.append(
+            f"| {day} | {info['planned_day']} | {info['routes']} | {info['stops']} | {info['missing_coordinates']} "
+            f"| {info['unassigned']} | {info['window_missed']} | {info['elapsed_us'] / 1000:.1f} |"
+        )
+    (run / "delivery.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 AUDITED = ("pos_pilot_assignment", "pos_placement_decision")  # a pilot's audit tables, rendered at the end

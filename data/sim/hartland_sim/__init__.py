@@ -13,7 +13,8 @@ __version__ = "0.11.0"
 # The generator's revision (⚑R221-C): what a build writes — its rows, its ids, its draws. Bump it in the PR that changes
 # any of them, so a run is extended only by a generator that writes as the one that built it (`build_id` hashes it).
 # The package version above is the release's, not this.
-REVISION = 12  # 12: G3 S3.1, DC picks, replenishment and stock ledger;
+REVISION = 13  # 13: G3 S3.2, shipments and outbound route plans;
+# 12: G3 S3.1, DC picks, replenishment and stock ledger;
 # 11: DOC.1, the opt-in document output tables;
 # 10: NH-D50, the per-line listing prompt rejection limit;
 # 9: G2 S2.6b, the competitor references;

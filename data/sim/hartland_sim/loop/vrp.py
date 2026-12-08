@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from math import isfinite
+from math import atan2, cos, isfinite, radians
 
 import numpy as np
 from numpy.typing import NDArray
@@ -14,6 +14,8 @@ from hartland_sim.rng import rng
 EARTH_RADIUS_KM = 6371.0088
 ROAD_FACTOR = 1.3
 AVERAGE_SPEED_KMH = 50.0
+DEPARTURE_MINUTES = 300
+MAX_MATRIX_STOPS = 400
 
 
 def road_distances(coordinates: Sequence[tuple[float, float]]) -> NDArray[np.float64]:
@@ -202,7 +204,7 @@ def plan_routes(
     *,
     dc_site_id: int,
     day: date,
-    departure_minutes: int = 300,
+    departure_minutes: int = DEPARTURE_MINUTES,
     speed_kmh: float = AVERAGE_SPEED_KMH,
 ) -> Plan:
     """Build deterministic savings routes, retaining shipments that the fleet cannot carry."""
@@ -219,21 +221,35 @@ def plan_routes(
             raise ValueError(f"shipment {stop.shipment_id} has a reversed time window")
         if not all(isfinite(qty) and qty >= 0 for qty in (stop.cases, stop.weight_kg, stop.unloading_minutes)):
             raise ValueError(f"shipment {stop.shipment_id} has invalid load or unloading time")
-    geometry = _Geometry(
-        ordered,
-        road_distances([depot, *(stop.coordinates for stop in ordered)]),
-        departure_minutes,
-        travel_minutes(1, 0, speed_kmh=speed_kmh),
-    )
+    drive_per_km = travel_minutes(1, 0, speed_kmh=speed_kmh)
     capacities = tuple(dict.fromkeys(vehicle.capacity for vehicle in vehicles))
-    loads = _consolidate(geometry, capacities, dc_site_id, day)
-    paths = [geometry.improve(load.stops) for load in loads]
-    distances = [geometry.distance(path) for path in paths]
+    groups = _regions(depot, ordered)
+    loads, distances, schedules = [], [], []
+    for group in groups:
+        geometry = _Geometry(
+            group, road_distances([depot, *(stop.coordinates for stop in group)]), departure_minutes, drive_per_km
+        )
+        for load in _consolidate(geometry, capacities, dc_site_id, day):
+            path = geometry.improve(load.stops)
+            arrivals = geometry.schedule(path, require_windows=False)
+            assert arrivals is not None
+            loads.append(load)
+            distances.append(geometry.distance(path))
+            schedules.append(arrivals)
     allocated = _assign(loads, distances, vehicles)
-    routes = []
-    for vehicle, load in sorted(allocated.items()):
-        arrivals = geometry.schedule(paths[load], require_windows=False)
-        assert arrivals is not None
-        routes.append(RoutePlan(vehicles[vehicle].vehicle_id, arrivals, distances[load]))
+    routes = [
+        RoutePlan(vehicles[vehicle].vehicle_id, schedules[load], distances[load])
+        for vehicle, load in sorted(allocated.items())
+    ]
     routed = {stop.shipment_id for route in routes for stop in route.stops}
     return Plan(tuple(routes), tuple(stop.shipment_id for stop in ordered if stop.shipment_id not in routed))
+
+
+def _regions(depot: tuple[float, float], stops: tuple[Stop, ...]) -> list[tuple[Stop, ...]]:
+    """Keep large batches within the matrix limit using a sweep around the depot."""
+    if len(stops) <= MAX_MATRIX_STOPS:
+        return [stops]
+    lat, lon = depot
+    longitude_scale = cos(radians(lat))
+    swept = sorted(stops, key=lambda s: atan2(s.coordinates[0] - lat, (s.coordinates[1] - lon) * longitude_scale))
+    return [tuple(swept[i : i + MAX_MATRIX_STOPS]) for i in range(0, len(swept), MAX_MATRIX_STOPS)]

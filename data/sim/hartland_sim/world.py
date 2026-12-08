@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from hartland_sim.loop.pilot import Pilot
     from hartland_sim.loop.pos import Measure
     from hartland_sim.loop.prompts import Purchases
+    from hartland_sim.loop.routes import DeliveryState
 
 PROTOCOL = 5
 CHECKPOINT_FILE = "_sim_checkpoint.csv"
@@ -405,6 +406,7 @@ class World:
     # Filled by the loop's stages; their item types arrive with them.
     open_orders: dict[int, object] = field(default_factory=dict)  # S1.4
     open_shipments: dict[int, object] = field(default_factory=dict)  # G3
+    delivery: DeliveryState | None = None
     open_invoices: dict[int, OpenInvoice] = field(default_factory=dict)  # G4: by invoice_id
     tourplans: dict[int, Tourplan] = field(default_factory=dict)  # G2 S2.1: by tourplan_id, closed ones too
     tourplan_of: dict[str, int] = field(default_factory=dict)  # G2 S2.1: a store's (osm_id) open tourplan

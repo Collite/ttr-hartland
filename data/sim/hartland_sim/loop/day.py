@@ -52,7 +52,8 @@ import numpy as np
 
 from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import month_end, quarter_end
-from hartland_sim.loop import acquisition, demand, orders, pilot, supply
+from hartland_sim.io.delivery_costs import DeliveryCosts
+from hartland_sim.loop import acquisition, demand, orders, pilot, routes, supply
 from hartland_sim.loop.field import (
     Crew,
     calls,
@@ -78,6 +79,7 @@ from hartland_sim.period import month_end as month_end_hook
 from hartland_sim.period import quarter_end as quarter_end_hook
 from hartland_sim.period import year_end as year_end_hook
 from hartland_sim.setup.portfolio import Sku
+from hartland_sim.setup.rows import Row
 from hartland_sim.world import Checkpoint, World
 
 STEPS = (
@@ -109,6 +111,7 @@ class Report:
     held by reason, and its days and the seconds they took (`checks.timing`)."""
 
     quarters: dict[str, Counter[str]] = field(default_factory=dict)
+    delivery: dict[str, dict[str, int | str]] = field(default_factory=dict)
 
     def timed(self, day: date, seconds: float) -> None:
         held = self.quarters.setdefault(quarter(day), Counter())
@@ -139,6 +142,8 @@ class Today:
     shares: demand.Shares
     events: list[demand.BasketReady] = field(default_factory=list)
     picks: list[supply.PickOrder] = field(default_factory=list)
+    picked_movements: list[Row] = field(default_factory=list)
+    delivery_orders: dict[int, Row] = field(default_factory=dict)
 
 
 @dataclass
@@ -161,9 +166,21 @@ class Loop:
     report: Report = field(default_factory=Report)
     warm_up_end: Checkpoint | None = None
     _today: Today | None = field(default=None, repr=False)
+    delivery_terms: routes.DeliveryTerms | None = None
+    delivery_costs: DeliveryCosts | None = None
 
     @classmethod
-    def of(cls, world: World, config: WorldConfig, stories: StoriesConfig, skus: Sequence[Sku], output: Output) -> Loop:
+    def of(
+        cls,
+        world: World,
+        config: WorldConfig,
+        stories: StoriesConfig,
+        skus: Sequence[Sku],
+        output: Output,
+        *,
+        delivery_terms: routes.DeliveryTerms | None = None,
+        delivery_costs: DeliveryCosts | None = None,
+    ) -> Loop:
         state = world.demand
         if state is None:
             raise ValueError("the World has no demand state (setup makes it)")
@@ -172,6 +189,8 @@ class Loop:
         replenishment = supply.Replenishment.of(config, stories, skus)
         if not world.stock_plan:
             month_end_hook.first_stock_plan(world, closing, world.day + timedelta(days=1))
+        if delivery_terms is not None and world.delivery is None:
+            world.delivery = routes.DeliveryState()
         return cls(
             world,
             config,
@@ -186,6 +205,8 @@ class Loop:
             Crew.of(world, config, stories),
             Rulebook.of(world, config, stories),
             world.day,
+            delivery_terms=delivery_terms,
+            delivery_costs=delivery_costs,
         )
 
     def run(self, day: date) -> None:
@@ -277,19 +298,21 @@ class Loop:
         self.output.append(day, "rep_prompt", (prompt_row(p, day) for p in briefed))
 
     def orders(self, day: date) -> None:
-        done = orders.step(self.world, self.desk, day, self.today.events, self.output)
+        done = orders.step(
+            self.world, self.desk, day, self.today.events, self.output, deliver=self.delivery_terms is not None
+        )
         self.today.picks = done.picks
+        self.today.delivery_orders = done.delivery_orders
         self.report.add(day, done)
 
     def supply(self, day: date) -> None:
         started = time.perf_counter()
         world, output = self.world, self.output
         written = output.writes(day)
-        for name, rows in (
-            ("stock_movement", supply.launch_stock(world, self.replenishment, day, write=written)),
-            ("stock_movement", supply.pick_day(world, day, self.today.picks, write=written).movements),
-        ):
-            output.append(day, name, rows)
+        output.append(day, "stock_movement", supply.launch_stock(world, self.replenishment, day, write=written))
+        picked = supply.pick_day(world, day, self.today.picks, write=written)
+        self.today.picked_movements = picked.movements
+        output.append(day, "stock_movement", picked.movements)
         supply.reorder_if_monday(world, self.replenishment, day, write=written)
         for table, rows in supply.receive_due(world, self.inbound, day, write=written).items():
             output.append(day, table, rows)
@@ -298,7 +321,28 @@ class Loop:
         self.report.timed_supply(day, started)
 
     def delivery(self, day: date) -> None:
-        """Step 6: G3 S3.2–S3.3."""
+        """Plan the picked shipments; S3.3 records execution."""
+        state, terms, costs = self.world.delivery, self.delivery_terms, self.delivery_costs
+        if state is None or terms is None or costs is None or not self.output.writes(day):
+            return
+        started = time.perf_counter()
+        retries = {
+            item.line_id for items in self.world.stock_backorders.values() for item in items if item.exported_order
+        }
+        done = routes.dispatch(day, state, terms, self.today.delivery_orders, self.today.picked_movements, retries)
+        for table, rows in done.rows.items():
+            self.output.append(day, table, rows)
+        costs.add(done.cost_totals)
+        self.report.delivery[day.isoformat()] = {
+            "planned_day": done.route_day.isoformat() if done.route_day is not None else "",
+            "shipments": len(done.rows["shipment"]),
+            "routes": len(done.rows["route"]),
+            "stops": len(done.rows["route_stop"]),
+            "missing_coordinates": done.missing_coordinates,
+            "unassigned": done.unassigned,
+            "window_missed": done.missed_windows,
+            "elapsed_us": round((time.perf_counter() - started) * 1_000_000),
+        }
 
     def finance(self, day: date) -> None:
         """Step 7: G4 S4.1."""
