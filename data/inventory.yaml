@@ -153,7 +153,7 @@ codes:
     rescheduled: Přeplánovaná
   route_status: { planned: Plánovaná, running: Na cestě, done: Dokončená, superseded: Nahrazená }
   planner: { heuristic: Heuristika, timefold: Plánovací služba }
-  stop_status: { delivered: Doručeno, late: Doručeno pozdě, failed: Nedoručeno, moved: Přesunuto }
+  stop_status: { planned: Plánováno, delivered: Doručeno, late: Doručeno pozdě, failed: Nedoručeno, moved: Přesunuto }
   event_kind:
     breakdown: Porucha vozidla
     late: Zpoždění

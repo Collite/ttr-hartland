@@ -1,0 +1,371 @@
+"""Shipment preparation and fleet access for the offline delivery planner."""
+
+from collections import defaultdict
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
+from math import floor, isfinite
+from zoneinfo import ZoneInfo
+
+from hartland_sim.config import Capacity
+from hartland_sim.dates import is_working_day, next_working_day
+from hartland_sim.ids import row_id
+from hartland_sim.loop.pricing import halere, milli
+from hartland_sim.loop.vrp import DEPARTURE_MINUTES, RoutePlan, Stop, Vehicle, plan_routes
+from hartland_sim.setup.rows import Row, Tables, row, tables
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryPoint:
+    delivery_point_id: int
+    dc_site_id: int
+    coordinates: tuple[float, float] | None
+    window: tuple[str | None, str | None]
+    unloading_minutes: int
+
+    @classmethod
+    def of(cls, point: Row) -> "DeliveryPoint":
+        lat, lon = point["lat"], point["lon"]
+        return cls(
+            int(point["delivery_point_id"]),
+            int(point["dc_site_id"]),
+            (float(lat), float(lon)) if lat is not None and lat != "" and lon is not None and lon != "" else None,
+            (point["time_window_from"] or None, point["time_window_to"] or None),
+            int(point["unloading_minutes"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PickedCargo:
+    """The picked cases for an order line and their catalogue weight per case."""
+
+    line_id: int
+    cases: float
+    case_weight_kg: float
+
+
+@dataclass(frozen=True, slots=True)
+class Shipment:
+    shipment_id: int
+    sales_order_id: int
+    point: DeliveryPoint
+    planned_day: date
+    cases: float
+    weight_kg: float
+    cargo: tuple[PickedCargo, ...]
+
+    def csv_row(self) -> Row:
+        return row(
+            "shipment",
+            shipment_id=self.shipment_id,
+            sales_order_id=self.sales_order_id,
+            dc_site_id=self.point.dc_site_id,
+            delivery_point_id=self.point.delivery_point_id,
+            planned_day=self.planned_day,
+            cases=self.cases,
+            weight_kg=round(self.weight_kg, 1),
+            status="planned",
+            delivered_at=None,
+            otif=None,
+        )
+
+
+def _loads(cargo: Sequence[PickedCargo], capacity: Capacity) -> Iterator[tuple[PickedCargo, ...]]:
+    if capacity.cases <= 0 or capacity.kg <= 0:
+        raise ValueError("shipment capacity must be positive in cases and kilograms")
+    limit_cases, limit_grams = capacity.cases * 1000, capacity.kg * 1000
+    free_cases, free_grams = limit_cases, float(limit_grams)
+    load: list[PickedCargo] = []
+    for line in cargo:
+        weight = line.case_weight_kg  # grams per thousandth of a case
+        if not isfinite(line.cases) or line.cases < 0 or not isfinite(weight) or weight <= 0:
+            raise ValueError(f"invalid picked quantity or case weight for order line {line.line_id}")
+        pending = milli(line.cases)
+        while pending:
+            fits = min(pending, free_cases, floor((free_grams + 1e-8) / weight))
+            if not fits:
+                if not load:
+                    raise ValueError(f"order line {line.line_id} cannot fit in a vehicle")
+                yield tuple(load)
+                load = []
+                free_cases, free_grams = limit_cases, float(limit_grams)
+                continue
+            load.append(PickedCargo(line.line_id, fits / 1000, weight))
+            pending -= fits
+            free_cases -= fits
+            free_grams -= fits * weight
+    if load:
+        yield tuple(load)
+
+
+def make_shipments(
+    order: Row,
+    point: DeliveryPoint,
+    cargo: Sequence[PickedCargo],
+    capacity: Capacity,
+    *,
+    picked_on: date | None = None,
+    first_sequence: int = 1,
+) -> list[Shipment]:
+    """Split released picked cargo for delivery on the working day after the pick."""
+    if order["status"] != "released" or not cargo:
+        return []
+    if (point.delivery_point_id, point.dc_site_id) != (order["delivery_point_id"], order["dc_site_id"]):
+        raise ValueError(f"delivery point or DC does not match order {order['order_no']}")
+    ordered: date = order["ordered_on"]
+    planned_day = next_working_day(max(ordered, picked_on) if picked_on is not None else ordered)
+    return [
+        Shipment(
+            row_id("shipment", order_no=order["order_no"], seq=sequence),
+            order["sales_order_id"],
+            point,
+            planned_day,
+            sum(milli(line.cases) for line in load) / 1000,
+            sum(line.cases * line.case_weight_kg for line in load),
+            load,
+        )
+        for sequence, load in enumerate(_loads(cargo, capacity), start=first_sequence)
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class Fleet:
+    """The available outbound truck and van roster, assembled from the setup tables."""
+
+    by_dc: Mapping[int, tuple[Vehicle, ...]]
+
+    @classmethod
+    def of(cls, carriers: Sequence[Row], vehicles: Sequence[Row]) -> "Fleet":
+        contracts = {
+            int(carrier["carrier_id"]): carrier for carrier in carriers if carrier["dc_site_id"] not in (None, "")
+        }
+        grouped: defaultdict[int, list[Vehicle]] = defaultdict(list)
+        for vehicle in vehicles:
+            contract = contracts.get(int(vehicle["carrier_id"]))
+            if contract is None:
+                continue
+            grouped[int(contract["dc_site_id"])].append(
+                Vehicle(
+                    int(vehicle["vehicle_id"]),
+                    Capacity(int(vehicle["capacity_cases"]), int(vehicle["capacity_kg"])),
+                    rate_base=float(contract["rate_base"]),
+                    rate_per_km=float(contract["rate_per_km"]),
+                    rate_per_stop=float(contract["rate_per_stop"]),
+                    carrier_id=int(contract["carrier_id"]),
+                )
+            )
+        return cls({dc: tuple(held) for dc, held in grouped.items()})
+
+    def available(self, dc_site_id: int, *, unavailable: Collection[int] = ()) -> tuple[Vehicle, ...]:
+        return tuple(v for v in self.by_dc.get(dc_site_id, ()) if v.vehicle_id not in unavailable)
+
+
+@dataclass(frozen=True, slots=True)
+class RouteRows:
+    route: Row
+    stops: tuple[Row, ...]
+    line_cost_cents: dict[int, int]
+
+
+def _line_costs(cargo: Sequence[PickedCargo], cents: int) -> dict[int, int]:
+    by_line: defaultdict[int, int] = defaultdict(int)
+    for item in cargo:
+        by_line[item.line_id] += milli(item.cases)
+    total_cases = sum(by_line.values())
+    costs: dict[int, int] = {}
+    remainders = []
+    for line, cases in by_line.items():
+        costs[line], remainder = divmod(cents * cases, total_cases)
+        remainders.append((line, remainder))
+    missing = cents - sum(costs.values())
+    for line, _ in sorted(remainders, key=lambda entry: (-entry[1], entry[0]))[:missing]:
+        costs[line] += 1
+    return costs
+
+
+def render_route(
+    day: date, dc_site_id: int, scheduled: RoutePlan, vehicle: Vehicle, shipments: Mapping[int, Shipment]
+) -> RouteRows:
+    """Render a route and its planned stops using the frozen delivery tables."""
+    if vehicle.carrier_id is None or vehicle.vehicle_id != scheduled.vehicle_id:
+        raise ValueError(f"missing carrier or vehicle for planned route {scheduled.vehicle_id}")
+    midnight = datetime.combine(day, time.min, tzinfo=ZoneInfo("Europe/Prague"))
+    route_id = row_id("route", dc=dc_site_id, day=day, vehicle=vehicle.vehicle_id, version=1)
+    distance = round(scheduled.road_km, 1)
+    cents = halere(vehicle.route_cost(distance, len(scheduled.stops)))
+    route = row(
+        "route",
+        route_id=route_id,
+        dc_site_id=dc_site_id,
+        day=day,
+        carrier_id=vehicle.carrier_id,
+        vehicle_id=vehicle.vehicle_id,
+        version=1,
+        superseded_by_route_id=None,
+        planned_departure=midnight + timedelta(minutes=DEPARTURE_MINUTES),
+        planned_km=distance,
+        planned_stops=len(scheduled.stops),
+        planned_cost=cents / 100,
+        actual_km=None,
+        actual_cost=None,
+        planner="heuristic",
+        status="planned",
+    )
+    stops: list[Row] = []
+    cargo: list[PickedCargo] = []
+    for seq, planned in enumerate(scheduled.stops, start=1):
+        shipment = shipments[planned.shipment_id]
+        if shipment.point.dc_site_id != dc_site_id or shipment.planned_day != day:
+            raise ValueError(f"shipment {shipment.shipment_id} belongs to another route day or DC")
+        stops.append(
+            row(
+                "route_stop",
+                route_stop_id=row_id("route_stop", route=route_id, seq=seq),
+                route_id=route_id,
+                seq=seq,
+                shipment_id=shipment.shipment_id,
+                delivery_point_id=shipment.point.delivery_point_id,
+                planned_arrival=midnight + timedelta(minutes=planned.arrival_minutes),
+                window_from=shipment.point.window[0],
+                window_to=shipment.point.window[1],
+                actual_arrival=None,
+                status="planned",
+            )
+        )
+        cargo.extend(shipment.cargo)
+    return RouteRows(route, tuple(stops), _line_costs(cargo, cents))
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryTerms:
+    points: Mapping[int, DeliveryPoint]
+    depots: Mapping[int, tuple[float, float]]
+    weights: Mapping[int, float]
+    fleet: Fleet
+    capacities: Mapping[int, Capacity]
+
+    @classmethod
+    def of(cls, reference: Tables) -> "DeliveryTerms":
+        fleet = Fleet.of(reference["carrier"], reference["vehicle"])
+        return cls(
+            {point.delivery_point_id: point for point in map(DeliveryPoint.of, reference["delivery_point"])},
+            {
+                int(site["site_id"]): (float(site["lat"]), float(site["lon"]))
+                for site in reference["site"]
+                if site["kind"] == "dc"
+            },
+            {int(sku["sku_id"]): float(sku["case_weight_kg"]) for sku in reference["sku"]},
+            fleet,
+            {
+                dc: max((v.capacity for v in roster), key=lambda c: (c.cases, c.kg))
+                for dc, roster in fleet.by_dc.items()
+            },
+        )
+
+
+@dataclass
+class DeliveryState:
+    """The picked shipments waiting for a route and any original orders with an outstanding stock retry."""
+
+    shipments: dict[date, list[Shipment]] = field(default_factory=dict)
+    retry_headers: dict[int, Row] = field(default_factory=dict)
+    sequences: dict[int, int] = field(default_factory=dict)
+    line_cost_cents: dict[int, int] = field(default_factory=dict)
+
+
+@dataclass
+class DeliveryDay:
+    rows: Tables = field(default_factory=tables)
+    cost_totals: dict[int, int] = field(default_factory=dict)
+    route_day: date | None = None
+    missing_coordinates: int = 0
+    unassigned: int = 0
+    missed_windows: int = 0
+
+
+def _minute(clock: str | None) -> int | None:
+    if clock is None:
+        return None
+    at = time.fromisoformat(clock)
+    return at.hour * 60 + at.minute
+
+
+def _plan_day(day: date, shipments: Sequence[Shipment], terms: DeliveryTerms, result: DeliveryDay) -> None:
+    by_dc: defaultdict[int, list[Stop]] = defaultdict(list)
+    for shipment in shipments:
+        point = shipment.point
+        if point.coordinates is None:
+            result.missing_coordinates += 1
+            continue
+        by_dc[point.dc_site_id].append(
+            Stop(
+                shipment.shipment_id,
+                point.coordinates,
+                shipment.cases,
+                shipment.weight_kg,
+                (_minute(point.window[0]), _minute(point.window[1])),
+                point.unloading_minutes,
+            )
+        )
+    by_id = {shipment.shipment_id: shipment for shipment in shipments}
+    for dc, stops in by_dc.items():
+        roster = terms.fleet.available(dc)
+        by_vehicle = {v.vehicle_id: v for v in roster}
+        plan = plan_routes(terms.depots[dc], stops, roster, dc_site_id=dc, day=day)
+        result.unassigned += len(plan.unassigned)
+        for route in plan.routes:
+            result.missed_windows += sum(stop.window_missed for stop in route.stops)
+            rendered = render_route(day, dc, route, by_vehicle[route.vehicle_id], by_id)
+            result.rows["route"].append(rendered.route)
+            result.rows["route_stop"].extend(rendered.stops)
+            for line, cents in rendered.line_cost_cents.items():
+                result.cost_totals[line] = result.cost_totals.get(line, 0) + cents
+
+
+def dispatch(
+    day: date,
+    state: DeliveryState,
+    terms: DeliveryTerms,
+    orders_by_line: Mapping[int, Row],
+    movements: Sequence[Row],
+    pending_retries: Collection[int],
+) -> DeliveryDay:
+    """Queue every pick against its original order, then plan the next operating day once."""
+    result = DeliveryDay()
+    headers = {**state.retry_headers, **orders_by_line}
+    outbound: dict[int, tuple[Row, list[PickedCargo]]] = {}
+    for movement in movements:
+        line = movement["ref_id"]
+        header = headers.get(line)
+        if header is None:
+            if line is not None:
+                raise ValueError(f"visible stock pick {line} has no retained order")
+            continue
+        _, cargo = outbound.setdefault(header["sales_order_id"], (header, []))
+        cargo.append(PickedCargo(line, -movement["qty_cases"], terms.weights[movement["sku_id"]]))
+    for order_id, (header, cargo) in outbound.items():
+        point = terms.points[header["delivery_point_id"]]
+        sequence = state.sequences.get(order_id, 0)
+        made = make_shipments(
+            header, point, cargo, terms.capacities[point.dc_site_id], picked_on=day, first_sequence=sequence + 1
+        )
+        state.sequences[order_id] = sequence + len(made)
+        for shipment in made:
+            state.shipments.setdefault(shipment.planned_day, []).append(shipment)
+            result.rows["shipment"].append(shipment.csv_row())
+    state.retry_headers = {line: header for line, header in headers.items() if line in pending_retries}
+    open_orders = {header["sales_order_id"] for header in state.retry_headers.values()}
+    state.sequences = {order: seq for order, seq in state.sequences.items() if order in open_orders}
+
+    tomorrow = day + timedelta(days=1)
+    if is_working_day(tomorrow):
+        result.route_day = tomorrow
+        _plan_day(tomorrow, state.shipments.pop(tomorrow, []), terms, result)
+    for line, cents in result.cost_totals.items():
+        state.line_cost_cents[line] = result.cost_totals[line] = state.line_cost_cents.get(line, 0) + cents
+    pending = set(state.retry_headers)
+    pending.update(
+        cargo.line_id for batches in state.shipments.values() for shipment in batches for cargo in shipment.cargo
+    )
+    state.line_cost_cents = {line: cents for line, cents in state.line_cost_cents.items() if line in pending}
+    return result
