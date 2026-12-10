@@ -104,8 +104,7 @@ def test_story_lateness_is_independent_of_incident_rate_and_disabled_in_null() -
     assert (played.stops[0].arrival - played.stops[0].planned["planned_arrival"]).total_seconds() >= 45 * 60
 
 
-def dispatch_route(vehicle: Vehicle, first_shipment: int, cases: int = 20) -> RoadRoute:
-
+def dispatch_route(vehicle: Vehicle, first_shipment: int, cases: int = 20, *, departure: int = 300) -> RoadRoute:
     depot = (50.0, 15.0)
     venue = DeliveryPoint(first_shipment + 100, 11, depot, (None, None), 2)
     shipment = Shipment(
@@ -117,8 +116,9 @@ def dispatch_route(vehicle: Vehicle, first_shipment: int, cases: int = 20) -> Ro
         cases * 2,
         (PickedCargo(first_shipment + 300, cases, 2),),
     )
-    sched = RoutePlan(vehicle.vehicle_id, (PlannedStop(first_shipment, 300, False),), 0)
-    return RoadRoute(render_route(DAY, 11, sched, vehicle, {first_shipment: shipment}), vehicle, depot, (shipment,))
+    sched = RoutePlan(vehicle.vehicle_id, (PlannedStop(first_shipment, departure, False),), 0)
+    rendered = render_route(DAY, 11, sched, vehicle, {first_shipment: shipment}, departure_minutes=departure)
+    return RoadRoute(rendered, vehicle, depot, (shipment,))
 
 
 @pytest.mark.parametrize("resolution", ["reroute", "swap_carrier", "next_day", "partial"])
@@ -171,6 +171,43 @@ def test_dispatch_replaces_routes_or_resolves_refusal_through_frozen_fields(
         assert outcomes[0]["status"] == "delivered"
         assert outcomes[0]["delivered_at"] >= case["closed_at"]
         assert event["route_id"] in {route.rows.route["route_id"] for route in [trip.route for trip in played.played]}
+
+
+@pytest.mark.parametrize("second_resolution", ["reroute", "swap_carrier"])
+def test_second_dispatch_preserves_per_shipment_handoff_times(
+    second_resolution: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hartland_sim.config import WorldConfig
+    from hartland_sim.loop.dispatch import play_day
+    from hartland_sim.loop.routes import DeliveryTerms, Fleet
+    from hartland_sim.loop.weather import Climate
+
+    a = Vehicle(5, Capacity(120, 900), carrier_id=15)
+    b = Vehicle(6, Capacity(120, 900), carrier_id=16)
+    c = Vehicle(7, Capacity(120 if second_resolution == "reroute" else 20, 900), carrier_id=17)
+    spare = Vehicle(8, Capacity(120, 900), carrier_id=18)
+    first, second, unaffected = dispatch_route(a, 1), dispatch_route(b, 2, departure=310), dispatch_route(c, 3)
+    terms = DeliveryTerms({}, {}, {}, Fleet({11: (a, b, c, spare)}), {})
+    policy = events.EventPolicy(WorldConfig.load().delivery, None, 1, 0.6, 45, True)
+    incidents = {a.vehicle_id: events.EventDraw("breakdown", 1, 60), b.vehicle_id: events.EventDraw("breakdown", 1, 20)}
+    monkeypatch.setattr(
+        events.EventPolicy, "route_event", lambda self, route, *_: (incidents.get(route.vehicle.vehicle_id), 0)
+    )
+
+    with using_master_seed(4237):
+        unaffected_arrival = events.play_route(unaffected).stops[0].arrival
+        playback = play_day((first, second, unaffected), DAY, terms, policy, Climate.load(), lambda _: 488)
+
+    initial, later = playback.rows["dispatch_case"]
+    assert (initial["resolution"], later["resolution"]) == ("reroute", second_resolution)
+    assert (initial["closed_at"].hour, initial["closed_at"].minute) == (6, 0)
+    assert (later["closed_at"].hour, later["closed_at"].minute) == (5, 30)
+    delivered = {s.shipment.shipment_id: (trip.route, s) for trip in playback.played for s in trip.stops}
+    final_route, twice_moved = delivered[1]
+    assert twice_moved.arrival >= initial["closed_at"]
+    assert final_route.hold_until == {1: 360, 2: 330}
+    assert later["closed_at"] <= delivered[2][1].arrival < initial["closed_at"]
+    assert delivered[3][1].arrival == unaffected_arrival
 
 
 def test_carried_route_cost_keeps_previous_share_and_replaces_new_plan() -> None:

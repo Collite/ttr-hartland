@@ -1,7 +1,7 @@
 """Resolve incidents on routed deliveries without changing the outbound planner."""
 
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from math import ceil
@@ -61,20 +61,22 @@ def _amend(
     vehicle: Vehicle,
     *,
     departure: float,
-    earliest: float = 0,
-    append_at: int = 0,
+    handoffs: Mapping[int, float] | None = None,
     enforce_shift: bool = True,
 ) -> RoadRoute | None:
     stops = []
     holds = {}
-    for pos, shipment in enumerate(shipments):
+    for shipment in shipments:
         point = shipment.point
         if point.coordinates is None:
             raise ValueError(f"shipment {shipment.shipment_id} on a route has no coordinates")
         opens, closes = map(_minute, point.window)
-        hold = max(route.hold_until.get(shipment.shipment_id, 0), earliest if pos >= append_at else 0)
+        shipment_id = shipment.shipment_id
+        hold = route.hold_until.get(shipment_id, 0.0)
+        if handoffs is not None:
+            hold = max(hold, handoffs.get(shipment_id, 0.0))
         if hold:
-            holds[shipment.shipment_id] = hold
+            holds[shipment_id] = hold
             opens = max(opens or 0, ceil(hold))
         stops.append(
             Stop(
@@ -134,7 +136,12 @@ def _register(result: DayPlayback, new: RoadRoute, old: RoadRoute | None = None)
 
 
 def _transfer(
-    trip: Trip, trips: Sequence[Trip], cargo: tuple[Shipment, ...], ready: float, result: DayPlayback
+    trip: Trip,
+    trips: Sequence[Trip],
+    cargo: tuple[Shipment, ...],
+    ready: float,
+    handoffs: Mapping[int, float],
+    result: DayPlayback,
 ) -> float | None:
     for other in trips:
         if other is trip or other.dc != trip.dc or other.stopped:
@@ -150,8 +157,7 @@ def _transfer(
             route.shipments + cargo,
             route.vehicle,
             departure=_elapsed(route.rows.route["planned_departure"]),
-            earliest=ready,
-            append_at=len(route.shipments),
+            handoffs=handoffs,
         )
         if new is not None:
             _register(result, new, route)
@@ -168,14 +174,15 @@ def _reassign(
     ready: float,
     result: DayPlayback,
 ) -> tuple[str, float]:
-    added_cost = _transfer(trip, trips, cargo, ready, result)
+    handoffs = {s.shipment_id: max(ready, trip.route.hold_until.get(s.shipment_id, 0.0)) for s in cargo}
+    added_cost = _transfer(trip, trips, cargo, ready, handoffs, result)
     if added_cost is not None:
         return "reroute", added_cost
     on_duty = {other.vehicle_id for other in trips}
     for spare in fleet:
         if spare.vehicle_id in on_duty or spare.carrier_id == trip.route.vehicle.carrier_id:
             continue
-        new = _amend(trip.route, cargo, spare, departure=ready)
+        new = _amend(trip.route, cargo, spare, departure=ready, handoffs=handoffs)
         if new is not None:
             _register(result, new)
             trips.append(Trip(new))
