@@ -54,7 +54,7 @@ import numpy as np
 from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import month_end, quarter_end
 from hartland_sim.io.delivery_costs import DeliveryCosts
-from hartland_sim.loop import acquisition, demand, events, orders, pilot, routes, supply
+from hartland_sim.loop import acquisition, demand, dispatch, events, orders, pilot, routes, supply
 from hartland_sim.loop.field import (
     Crew,
     calls,
@@ -324,7 +324,7 @@ class Loop:
         self.report.timed_supply(day, started)
 
     def delivery(self, day: date) -> None:
-        """Plan the next operating day and play the routes due today."""
+        """Play today's plans, then schedule the next operating day's picks and retries."""
         state, terms, costs, policy = (
             self.world.delivery,
             self.delivery_terms,
@@ -333,6 +333,20 @@ class Loop:
         )
         if state is None or terms is None or costs is None or policy is None or not self.output.writes(day):
             return
+        played = dispatch.play_day(
+            state.road_routes.pop(day, ()),
+            day,
+            terms,
+            policy,
+            self.climate,
+            lambda dc: self._dispatcher(terms.dc_codes[dc], day),
+        )
+        for table, rows in played.rows.items():
+            self.output.append(day, table, rows)
+        for table, ident, values in played.patches:
+            costs.outcome(table, ident, values)
+        if played.carried:
+            state.carry(day, played.carried)
         started = time.perf_counter()
         retries = {
             item.line_id for items in self.world.stock_backorders.values() for item in items if item.exported_order
@@ -342,11 +356,6 @@ class Loop:
             self.output.append(day, table, rows)
         if done.route_day is not None and done.road_routes:
             state.road_routes[done.route_day] = done.road_routes
-        for route in state.road_routes.pop(day, ()):
-            event, story_delay = policy.route_event(route, day, terms, self.climate)
-            delays = {event.seq: float(event.minutes_lost)} if event is not None else None
-            for table, ident, values in events.play_route(route, delays=delays, story_delay=story_delay).outcomes():
-                costs.outcome(table, ident, values)
         costs.add(done.cost_totals)
         self.report.delivery[day.isoformat()] = {
             "planned_day": done.route_day.isoformat() if done.route_day is not None else "",
@@ -358,6 +367,12 @@ class Loop:
             "window_missed": done.missed_windows,
             "elapsed_us": round((time.perf_counter() - started) * 1_000_000),
         }
+
+    def _dispatcher(self, code: str, day: date) -> int:
+        duty = self.world.duty("dispatcher_dc", code, day)
+        if duty is None:
+            raise ValueError(f"no dispatcher assigned to {code} on {day}")
+        return duty.employee_id
 
     def finance(self, day: date) -> None:
         """Step 7: G4 S4.1."""

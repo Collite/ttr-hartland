@@ -102,16 +102,28 @@ class PlayedRoute:
     def outcomes(self) -> Iterator[tuple[str, int, Row]]:
         yield "route", self.route.rows.route["route_id"], {"actual_km": self.actual_km, "status": "done"}
         for stop in self.stops:
-            status = "delivered" if stop.on_time else "late"
-            yield "route_stop", stop.planned["route_stop_id"], {"actual_arrival": stop.arrival, "status": status}
+            full = stop.delivered_cases == stop.shipment.cases
+            stop_status = ("delivered" if stop.on_time else "late") if full else "failed"
+            shipment_status = "delivered" if full else "partial" if stop.delivered_cases else "failed"
+            yield "route_stop", stop.planned["route_stop_id"], {"actual_arrival": stop.arrival, "status": stop_status}
             yield (
                 "shipment",
                 stop.shipment.shipment_id,
-                {"delivered_at": stop.arrival, "status": "delivered", "otif": stop.otif},
+                {
+                    "delivered_at": stop.arrival if stop.delivered_cases else None,
+                    "status": shipment_status,
+                    "otif": stop.otif,
+                },
             )
 
 
-def play_route(route: RoadRoute, *, delays: Mapping[int, float] | None = None, story_delay: int = 0) -> PlayedRoute:
+def play_route(
+    route: RoadRoute,
+    *,
+    delays: Mapping[int, float] | None = None,
+    story_delay: int = 0,
+    fraction: Mapping[int, float] | None = None,
+) -> PlayedRoute:
     """Use the frozen route and service stream; arrival respects each stop's opening time."""
     planned = route.rows.route
     points = [route.depot]
@@ -124,7 +136,7 @@ def play_route(route: RoadRoute, *, delays: Mapping[int, float] | None = None, s
     left: datetime = planned["planned_departure"]
     outcomes: list[StopOutcome] = []
     for seq, (stop, shipment) in enumerate(zip(route.rows.stops, route.shipments, strict=True), start=1):
-        draw = rng("route", planned["route_id"], seq)
+        draw = rng("route", route.noise_route_id if route.noise_route_id is not None else planned["route_id"], seq)
         drive_noise, service_noise = draw.lognormal(-(TRAVEL_SIGMA**2) / 2, TRAVEL_SIGMA, size=2)
         drive = travel_minutes(float(km[seq - 1, seq]), 0) * drive_noise
         at = left + timedelta(minutes=float(drive) + (delays.get(seq, 0.0) if delays is not None else 0.0))
@@ -140,6 +152,8 @@ def play_route(route: RoadRoute, *, delays: Mapping[int, float] | None = None, s
             else planned_arrival + timedelta(minutes=FALLBACK_MINUTES)
         )
         left = at + timedelta(minutes=float(shipment.point.unloading_minutes * service_noise))
-        outcomes.append(StopOutcome(stop, shipment, at, left, shipment.cases, at <= limit))
+        delivered = shipment.cases * (fraction.get(seq, 1.0) if fraction is not None else 1.0)
+        on_time = at <= limit and (shipment.original_day is None or shipment.original_day == at.date())
+        outcomes.append(StopOutcome(stop, shipment, at, left, delivered, on_time))
     total_km = sum(float(km[i - 1, i]) for i in range(1, len(points))) + float(km[-1, 0])
     return PlayedRoute(route, tuple(outcomes), round(total_km, 1))

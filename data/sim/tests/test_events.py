@@ -1,6 +1,8 @@
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from hartland_sim.config import Capacity
 from hartland_sim.io.csv_writer import CsvWriter
 from hartland_sim.io.delivery_costs import DeliveryCosts
@@ -100,3 +102,71 @@ def test_story_lateness_is_independent_of_incident_rate_and_disabled_in_null() -
     assert story.severe_story and not null.severe_story
     assert null_delay == 0
     assert (played.stops[0].arrival - played.stops[0].planned["planned_arrival"]).total_seconds() >= 45 * 60
+
+
+def dispatch_route(vehicle: Vehicle, first_shipment: int, cases: int = 20) -> RoadRoute:
+
+    depot = (50.0, 15.0)
+    venue = DeliveryPoint(first_shipment + 100, 11, depot, (None, None), 2)
+    shipment = Shipment(
+        first_shipment,
+        first_shipment + 200,
+        venue,
+        DAY,
+        cases,
+        cases * 2,
+        (PickedCargo(first_shipment + 300, cases, 2),),
+    )
+    sched = RoutePlan(vehicle.vehicle_id, (PlannedStop(first_shipment, 300, False),), 0)
+    return RoadRoute(render_route(DAY, 11, sched, vehicle, {first_shipment: shipment}), vehicle, depot, (shipment,))
+
+
+@pytest.mark.parametrize("resolution", ["reroute", "swap_carrier", "next_day", "partial"])
+def test_dispatch_replaces_routes_or_resolves_refusal_through_frozen_fields(
+    resolution: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hartland_sim.config import WorldConfig
+    from hartland_sim.loop.dispatch import play_day
+    from hartland_sim.loop.routes import DeliveryState, DeliveryTerms, Fleet
+    from hartland_sim.loop.weather import Climate
+
+    vehicle, spare = (Vehicle(i, Capacity(120, 900), rate_base=100, carrier_id=i + 10) for i in (5, 6))
+    donor, receiver = dispatch_route(vehicle, 1), dispatch_route(spare, 2)
+    due = (donor, receiver) if resolution == "reroute" else (donor,)
+    available = (vehicle, spare) if resolution in ("reroute", "swap_carrier") else (vehicle,)
+    terms = DeliveryTerms({}, {}, {}, Fleet({11: available}), {})
+    policy = events.EventPolicy(WorldConfig.load().delivery, None, 1, 0.6, 45, True)
+    kind = "refused" if resolution == "partial" else "breakdown"
+    monkeypatch.setattr(
+        events.EventPolicy,
+        "route_event",
+        lambda self, route, *_: (events.EventDraw(kind, 1, 25), 0) if route is donor else (None, 0),
+    )
+    with using_master_seed(4237):
+        played = play_day(due, DAY, terms, policy, Climate.load(), lambda _: 488)
+    (case,) = played.rows["dispatch_case"]
+    (event,) = played.rows["delivery_event"]
+    assert case["resolution"] == resolution and case["dispatcher_employee_id"] == 488
+    assert event["kind"] == kind and case["delivery_event_id"] == event["delivery_event_id"]
+    outcomes = [patch for table, ident, patch in played.patches if table == "shipment" and ident == 1]
+    if resolution == "partial":
+        assert outcomes == [{"delivered_at": None, "status": "failed", "otif": False}]
+        assert not played.rows["route"]
+        return
+    assert any(patch.get("superseded_by_route_id") for table, _, patch in played.patches if table == "route")
+    current_stops = [stop for trip in played.played for stop in trip.stops]
+    assert len({stop.shipment.shipment_id for stop in current_stops}) == len(current_stops)
+    assert all(
+        trip.route.rows.route["route_id"] == stop.planned["route_id"] for trip in played.played for stop in trip.stops
+    )
+    if resolution == "next_day":
+        assert [shipment.shipment_id for shipment in played.carried] == [1]
+        assert outcomes == [{"status": "rescheduled", "otif": None}]
+        state = DeliveryState()
+        state.carry(DAY, played.carried)
+        (carried,) = state.shipments[date(2024, 1, 9)]
+        assert carried.original_day == DAY and carried.shipment_id == 1
+    else:
+        assert outcomes[0]["status"] == "delivered"
+        assert event["route_id"] in {route.rows.route["route_id"] for route in [trip.route for trip in played.played]}

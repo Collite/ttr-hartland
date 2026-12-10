@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from math import floor, isfinite
 from zoneinfo import ZoneInfo
@@ -53,6 +53,7 @@ class Shipment:
     cases: float
     weight_kg: float
     cargo: tuple[PickedCargo, ...]
+    original_day: date | None = None
 
     def csv_row(self) -> Row:
         return row(
@@ -173,6 +174,7 @@ class RoadRoute:
     vehicle: Vehicle
     depot: tuple[float, float]
     shipments: tuple[Shipment, ...]
+    noise_route_id: int | None = None
 
 
 def _line_costs(cargo: Sequence[PickedCargo], cents: int) -> dict[int, int]:
@@ -192,13 +194,20 @@ def _line_costs(cargo: Sequence[PickedCargo], cents: int) -> dict[int, int]:
 
 
 def render_route(
-    day: date, dc_site_id: int, scheduled: RoutePlan, vehicle: Vehicle, shipments: Mapping[int, Shipment]
+    day: date,
+    dc_site_id: int,
+    scheduled: RoutePlan,
+    vehicle: Vehicle,
+    shipments: Mapping[int, Shipment],
+    *,
+    version: int = 1,
+    departure_minutes: float = DEPARTURE_MINUTES,
 ) -> RouteRows:
     """Render a route and its planned stops using the frozen delivery tables."""
     if vehicle.carrier_id is None or vehicle.vehicle_id != scheduled.vehicle_id:
         raise ValueError(f"missing carrier or vehicle for planned route {scheduled.vehicle_id}")
     midnight = datetime.combine(day, time.min, tzinfo=ZoneInfo("Europe/Prague"))
-    route_id = row_id("route", dc=dc_site_id, day=day, vehicle=vehicle.vehicle_id, version=1)
+    route_id = row_id("route", dc=dc_site_id, day=day, vehicle=vehicle.vehicle_id, version=version)
     distance = round(scheduled.road_km, 1)
     cents = halere(vehicle.route_cost(distance, len(scheduled.stops)))
     route = row(
@@ -208,9 +217,9 @@ def render_route(
         day=day,
         carrier_id=vehicle.carrier_id,
         vehicle_id=vehicle.vehicle_id,
-        version=1,
+        version=version,
         superseded_by_route_id=None,
-        planned_departure=midnight + timedelta(minutes=DEPARTURE_MINUTES),
+        planned_departure=midnight + timedelta(minutes=departure_minutes),
         planned_km=distance,
         planned_stops=len(scheduled.stops),
         planned_cost=cents / 100,
@@ -241,7 +250,7 @@ def render_route(
             )
         )
         cargo.extend(shipment.cargo)
-    return RouteRows(route, tuple(stops), _line_costs(cargo, cents))
+    return RouteRows(route, tuple(stops), _line_costs(cargo, cents) if cargo else {})
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +262,7 @@ class DeliveryTerms:
     capacities: Mapping[int, Capacity]
     point_regions: Mapping[int, str] = field(default_factory=dict)
     carriers_by_dc_code: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+    dc_codes: Mapping[int, str] = field(default_factory=dict)
 
     @classmethod
     def of(cls, reference: Tables) -> "DeliveryTerms":
@@ -283,6 +293,7 @@ class DeliveryTerms:
                 if point["okres_id"] not in (None, "") and int(point["okres_id"]) in districts
             },
             {site["code"]: tuple(carriers[int(site["site_id"])]) for site in reference["site"] if site["kind"] == "dc"},
+            {int(site["site_id"]): site["code"] for site in reference["site"] if site["kind"] == "dc"},
         )
 
 
@@ -295,6 +306,16 @@ class DeliveryState:
     sequences: dict[int, int] = field(default_factory=dict)
     line_cost_cents: dict[int, int] = field(default_factory=dict)
     road_routes: dict[date, list[RoadRoute]] = field(default_factory=dict)
+    carried: set[int] = field(default_factory=set)
+
+    def carry(self, day: date, shipments: Sequence[Shipment]) -> None:
+        when = next_working_day(day)
+        pending = self.shipments.setdefault(when, [])
+        for shipment in shipments:
+            self.carried.add(shipment.shipment_id)
+            pending.append(
+                replace(shipment, planned_day=when, original_day=shipment.original_day or shipment.planned_day)
+            )
 
 
 @dataclass
@@ -389,7 +410,13 @@ def dispatch(
     tomorrow = day + timedelta(days=1)
     if is_working_day(tomorrow):
         result.route_day = tomorrow
-        _plan_day(tomorrow, state.shipments.pop(tomorrow, []), terms, result)
+        planned = state.shipments.pop(tomorrow, [])
+        _plan_day(tomorrow, planned, terms, result)
+        if state.carried:
+            state.carried.difference_update(s.shipment_id for route in result.road_routes for s in route.shipments)
+            waiting = [s for s in planned if s.shipment_id in state.carried]
+            if waiting:
+                state.carry(tomorrow, waiting)
     for line, cents in result.cost_totals.items():
         state.line_cost_cents[line] = result.cost_totals[line] = state.line_cost_cents.get(line, 0) + cents
     pending = set(state.retry_headers)

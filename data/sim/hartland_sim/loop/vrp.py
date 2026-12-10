@@ -102,7 +102,7 @@ def _end_at(path: tuple[int, ...], stop: int) -> tuple[int, ...]:
 class _Geometry:
     stops: tuple[Stop, ...]
     km: NDArray[np.float64]
-    departure: int
+    departure: float
     drive_per_km: float
 
     def schedule(self, path: tuple[int, ...], *, require_windows: bool = True) -> tuple[PlannedStop, ...] | None:
@@ -195,6 +195,22 @@ def _assign(loads: Sequence[_Load], distances: Sequence[float], vehicles: Sequen
     for index in sorted(range(len(loads)), key=lambda i: (len(options[i]), -loads[i].cases, -loads[i].weight_kg)):
         use(index, set())
     return assigned
+
+
+def plan_in_order(
+    depot: tuple[float, float], stops: Sequence[Stop], vehicle: Vehicle, departure_minutes: float
+) -> RoutePlan | None:
+    """Check a dispatch amendment without reordering stops already on the plan."""
+    ordered = tuple(stops)
+    if not _Load(tuple(range(len(ordered))), sum(s.cases for s in ordered), sum(s.weight_kg for s in ordered)).fits(
+        vehicle.capacity
+    ):
+        return None
+    matrix = road_distances([depot, *(stop.coordinates for stop in ordered)])
+    geometry = _Geometry(ordered, matrix, departure_minutes, travel_minutes(1, 0))
+    path = tuple(range(1, len(ordered) + 1))
+    arrival = geometry.schedule(path)
+    return RoutePlan(vehicle.vehicle_id, arrival, geometry.distance(path)) if arrival is not None else None
 
 
 def plan_routes(
