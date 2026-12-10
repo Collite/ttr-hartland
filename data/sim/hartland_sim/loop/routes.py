@@ -167,6 +167,14 @@ class RouteRows:
     line_cost_cents: dict[int, int]
 
 
+@dataclass(frozen=True, slots=True)
+class RoadRoute:
+    rows: RouteRows
+    vehicle: Vehicle
+    depot: tuple[float, float]
+    shipments: tuple[Shipment, ...]
+
+
 def _line_costs(cargo: Sequence[PickedCargo], cents: int) -> dict[int, int]:
     by_line: defaultdict[int, int] = defaultdict(int)
     for item in cargo:
@@ -271,6 +279,7 @@ class DeliveryState:
     retry_headers: dict[int, Row] = field(default_factory=dict)
     sequences: dict[int, int] = field(default_factory=dict)
     line_cost_cents: dict[int, int] = field(default_factory=dict)
+    road_routes: dict[date, list[RoadRoute]] = field(default_factory=dict)
 
 
 @dataclass
@@ -281,6 +290,7 @@ class DeliveryDay:
     missing_coordinates: int = 0
     unassigned: int = 0
     missed_windows: int = 0
+    road_routes: list[RoadRoute] = field(default_factory=list)
 
 
 def _minute(clock: str | None) -> int | None:
@@ -315,7 +325,11 @@ def _plan_day(day: date, shipments: Sequence[Shipment], terms: DeliveryTerms, re
         result.unassigned += len(plan.unassigned)
         for route in plan.routes:
             result.missed_windows += sum(stop.window_missed for stop in route.stops)
-            rendered = render_route(day, dc, route, by_vehicle[route.vehicle_id], by_id)
+            vehicle = by_vehicle[route.vehicle_id]
+            rendered = render_route(day, dc, route, vehicle, by_id)
+            result.road_routes.append(
+                RoadRoute(rendered, vehicle, terms.depots[dc], tuple(by_id[stop.shipment_id] for stop in route.stops))
+            )
             result.rows["route"].append(rendered.route)
             result.rows["route_stop"].extend(rendered.stops)
             for line, cents in rendered.line_cost_cents.items():

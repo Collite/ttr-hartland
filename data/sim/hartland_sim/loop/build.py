@@ -64,7 +64,7 @@ from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import quarter_start
 from hartland_sim.evaluation import admit
 from hartland_sim.io.csv_writer import CsvWriter
-from hartland_sim.io.delivery_costs import LINE_BACKUP, LINE_PARTIAL, SALES_LINES, DeliveryCosts
+from hartland_sim.io.delivery_costs import BACKUPS, PARTIALS, DeliveryCosts
 from hartland_sim.loop import pilot as pilots
 from hartland_sim.loop.day import Loop, Report
 from hartland_sim.loop.routes import DeliveryTerms
@@ -285,23 +285,24 @@ def _recover(run: Path, done: date) -> date | None:
     mark = json.loads(path.read_text(encoding="utf-8"))
     since = date.fromisoformat(mark["from"])
     if since < done:
-        (run / LINE_BACKUP).unlink(missing_ok=True)
+        for filename in BACKUPS.values():
+            (run / filename).unlink(missing_ok=True)
         path.unlink()
         return None
     if since > done:
         raise ValueError(f"{run}'s unfinished prolong starts {since}, after its _sim_meta's {done}; build it again")
     sizes: dict[str, int] = mark["sizes"]
     files = {p.name: p for p in sorted(run.glob("*.csv")) if _appended(p)}
-    backup = run / LINE_BACKUP
-    if backup.exists():
-        files[SALES_LINES] = backup
+    backups = {name: run / filename for name, filename in BACKUPS.items() if (run / filename).exists()}
+    files.update(backups)
     lost = sorted(name for name, size in sizes.items() if name not in files or files[name].stat().st_size < size)
     if lost:
         raise ValueError(f"{run}'s unfinished prolong cannot be cut back ({', '.join(lost)}); build it again")
-    if backup.exists():
-        files[SALES_LINES] = run / SALES_LINES
-        backup.replace(files[SALES_LINES])
-    (run / LINE_PARTIAL).unlink(missing_ok=True)
+    for name, backup in backups.items():
+        files[name] = run / name
+        backup.replace(files[name])
+    for partial in PARTIALS.values():
+        (run / partial).unlink(missing_ok=True)
     for name, file in files.items():
         if name in sizes:
             os.truncate(file, sizes[name])
@@ -328,7 +329,8 @@ def _end(run: Path, loop: Loop, world: WorldConfig, stories: StoriesConfig, sinc
     Checkpoint.of(state).save(run, keep=keep)
     meta = opening.meta(world, stories, state.day, state.pilot)
     meta.save(run)
-    (run / LINE_BACKUP).unlink(missing_ok=True)
+    for backup in BACKUPS.values():
+        (run / backup).unlink(missing_ok=True)
     (run / PROLONG_MARK).unlink(missing_ok=True)
     return meta
 

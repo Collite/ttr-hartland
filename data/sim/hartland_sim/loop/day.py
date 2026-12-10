@@ -54,7 +54,7 @@ import numpy as np
 from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import month_end, quarter_end
 from hartland_sim.io.delivery_costs import DeliveryCosts
-from hartland_sim.loop import acquisition, demand, orders, pilot, routes, supply
+from hartland_sim.loop import acquisition, demand, events, orders, pilot, routes, supply
 from hartland_sim.loop.field import (
     Crew,
     calls,
@@ -322,7 +322,7 @@ class Loop:
         self.report.timed_supply(day, started)
 
     def delivery(self, day: date) -> None:
-        """Plan the picked shipments; S3.3 records execution."""
+        """Plan the next operating day and play the routes due today."""
         state, terms, costs = self.world.delivery, self.delivery_terms, self.delivery_costs
         if state is None or terms is None or costs is None or not self.output.writes(day):
             return
@@ -333,6 +333,11 @@ class Loop:
         done = routes.dispatch(day, state, terms, self.today.delivery_orders, self.today.picked_movements, retries)
         for table, rows in done.rows.items():
             self.output.append(day, table, rows)
+        if done.route_day is not None and done.road_routes:
+            state.road_routes[done.route_day] = done.road_routes
+        for route in state.road_routes.pop(day, ()):
+            for table, ident, values in events.play_route(route).outcomes():
+                costs.outcome(table, ident, values)
         costs.add(done.cost_totals)
         self.report.delivery[day.isoformat()] = {
             "planned_day": done.route_day.isoformat() if done.route_day is not None else "",
