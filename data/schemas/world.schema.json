@@ -1958,6 +1958,7 @@
         "parcel_carriers",
         "inbound_carriers",
         "events_per_route_day",
+        "events",
         "capacity",
         "windows"
       ],
@@ -1978,6 +1979,24 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "events": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind_weights", "monday_multiplier", "severe_multiplier", "severe_weather_share"],
+          "properties": {
+            "kind_weights": {
+              "type": "object",
+              "required": ["breakdown", "late", "no_show", "road_closure", "refused", "short_picked"],
+              "propertyNames": {
+                "enum": ["breakdown", "late", "no_show", "road_closure", "refused", "short_picked"]
+              },
+              "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}
+            },
+            "monday_multiplier": {"type": "number", "minimum": 1},
+            "severe_multiplier": {"type": "number", "minimum": 1},
+            "severe_weather_share": {"type": "number", "exclusiveMinimum": 0.5, "maximum": 1}
+          }
         },
         "capacity": {
           "type": "object",

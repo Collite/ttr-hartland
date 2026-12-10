@@ -60,3 +60,43 @@ def test_recovery_restores_preplay_rows_and_preserves_unrouted_shipments(tmp_pat
     assert changed[1].endswith(",true")
     assert build._recover(tmp_path, DAY) == DAY
     assert {file: file.read_bytes() for file in original} == original
+
+
+def test_event_draw_rates_and_mix_on_ten_thousand_routes() -> None:
+    from collections import Counter
+
+    from hartland_sim.config import WorldConfig
+
+    policy = events.EventPolicy(WorldConfig.load().delivery, 6, 1, 0.6, 45, True)
+    with using_master_seed(4237):
+        base = Counter(event.kind for i in range(10_000) if (event := policy.draw(i, 20, monday=False, severe=False)))
+        monday = sum(policy.draw(i, 20, monday=True, severe=False) is not None for i in range(10_000))
+        severe = Counter(event.kind for i in range(10_000) if (event := policy.draw(i, 20, monday=False, severe=True)))
+    assert 270 <= base.total() <= 330
+    assert 1_100 <= monday <= 1_300
+    assert 1_600 <= severe.total() <= 2_000
+    assert set(base) == set(policy.config.events.kind_weights)
+    assert severe["weather"] > severe.total() / 2
+    for kind, expected in policy.config.events.kind_weights.items():
+        assert abs(base[kind] / base.total() - expected) < 0.065
+
+
+def test_story_lateness_is_independent_of_incident_rate_and_disabled_in_null() -> None:
+    from hartland_sim.config import StoriesConfig, WorldConfig
+    from hartland_sim.loop.routes import DeliveryTerms, Fleet
+    from hartland_sim.loop.weather import Climate
+
+    route = road_route()
+    terms = DeliveryTerms({}, {}, {}, Fleet({}), {}, {100: "SJC"}, {"DC-MODRICE": (6,)})
+    stories = StoriesConfig.load()
+    config = WorldConfig.load().delivery
+    story = events.EventPolicy.of(config, stories, terms)
+    null = events.EventPolicy.of(config, stories.null(), terms)
+    climate = Climate.load()
+    with using_master_seed(4237):
+        _, null_delay = null.route_event(route, DAY, terms, climate)
+        played = events.play_route(route, story_delay=story.late_minutes)
+    assert story.monday_carrier == 6 and null.monday_carrier is None
+    assert story.severe_story and not null.severe_story
+    assert null_delay == 0
+    assert (played.stops[0].arrival - played.stops[0].planned["planned_arrival"]).total_seconds() >= 45 * 60

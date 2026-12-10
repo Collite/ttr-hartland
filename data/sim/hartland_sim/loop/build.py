@@ -239,7 +239,7 @@ def prolong(run: Path, until: date, world: WorldConfig | None = None, stories: S
 
 def _delivery_terms(run: Path) -> DeliveryTerms:
     reference = tables()
-    for name in ("site", "sku", "carrier", "vehicle", "delivery_point"):
+    for name in ("site", "sku", "carrier", "vehicle", "delivery_point", "region", "area", "area_okres"):
         with (run / f"{name}.csv").open(encoding="utf-8", newline="") as source:
             reference[name].extend(csv.DictReader(source))
     return DeliveryTerms.of(reference)

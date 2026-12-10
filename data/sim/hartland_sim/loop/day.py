@@ -169,6 +169,7 @@ class Loop:
     _today: Today | None = field(default=None, repr=False)
     delivery_terms: routes.DeliveryTerms | None = None
     delivery_costs: DeliveryCosts | None = None
+    delivery_events: events.EventPolicy | None = None
 
     @classmethod
     def of(
@@ -208,6 +209,7 @@ class Loop:
             world.day,
             delivery_terms=delivery_terms,
             delivery_costs=delivery_costs,
+            delivery_events=events.EventPolicy.of(config.delivery, stories, delivery_terms) if delivery_terms else None,
         )
 
     def run(self, day: date) -> None:
@@ -323,8 +325,13 @@ class Loop:
 
     def delivery(self, day: date) -> None:
         """Plan the next operating day and play the routes due today."""
-        state, terms, costs = self.world.delivery, self.delivery_terms, self.delivery_costs
-        if state is None or terms is None or costs is None or not self.output.writes(day):
+        state, terms, costs, policy = (
+            self.world.delivery,
+            self.delivery_terms,
+            self.delivery_costs,
+            self.delivery_events,
+        )
+        if state is None or terms is None or costs is None or policy is None or not self.output.writes(day):
             return
         started = time.perf_counter()
         retries = {
@@ -336,7 +343,9 @@ class Loop:
         if done.route_day is not None and done.road_routes:
             state.road_routes[done.route_day] = done.road_routes
         for route in state.road_routes.pop(day, ()):
-            for table, ident, values in events.play_route(route).outcomes():
+            event, story_delay = policy.route_event(route, day, terms, self.climate)
+            delays = {event.seq: float(event.minutes_lost)} if event is not None else None
+            for table, ident, values in events.play_route(route, delays=delays, story_delay=story_delay).outcomes():
                 costs.outcome(table, ident, values)
         costs.add(done.cost_totals)
         self.report.delivery[day.isoformat()] = {

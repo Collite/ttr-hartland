@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import math
 import types
 import typing
 from collections.abc import Iterable, Mapping
@@ -498,11 +499,20 @@ class Window:
 
 
 @dataclass(frozen=True)
+class DeliveryEvents:
+    kind_weights: Mapping[str, float]
+    monday_multiplier: float
+    severe_multiplier: float
+    severe_weather_share: float
+
+
+@dataclass(frozen=True)
 class Delivery:
     carriers_per_dc: int
     parcel_carriers: int
     inbound_carriers: int
     events_per_route_day: float
+    events: DeliveryEvents
     capacity: Mapping[str, Capacity]  # vehicle class → capacity
     windows: Mapping[str, Window]  # kind of delivery point → its window
 
@@ -555,6 +565,8 @@ class WorldConfig:
         validate(data, "world", path.name)
         world = build(cls, data)
         problems = world.field.problems()
+        if not math.isclose(sum(world.delivery.events.kind_weights.values()), 1):
+            problems.append("delivery.events.kind_weights must sum to 1")
         if problems:
             raise ConfigError("\n".join(f"{path.name}: {problem}" for problem in problems))
         return world

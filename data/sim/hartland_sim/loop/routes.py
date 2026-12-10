@@ -251,10 +251,19 @@ class DeliveryTerms:
     weights: Mapping[int, float]
     fleet: Fleet
     capacities: Mapping[int, Capacity]
+    point_regions: Mapping[int, str] = field(default_factory=dict)
+    carriers_by_dc_code: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
 
     @classmethod
     def of(cls, reference: Tables) -> "DeliveryTerms":
         fleet = Fleet.of(reference["carrier"], reference["vehicle"])
+        regions = {int(region["region_id"]): region["code"] for region in reference["region"]}
+        areas = {int(area["area_id"]): regions[int(area["region_id"])] for area in reference["area"]}
+        districts = {int(link["okres_id"]): areas[int(link["area_id"])] for link in reference["area_okres"]}
+        carriers: defaultdict[int, list[int]] = defaultdict(list)
+        for carrier in sorted(reference["carrier"], key=lambda item: item["code"]):
+            if carrier["dc_site_id"] not in (None, ""):
+                carriers[int(carrier["dc_site_id"])].append(int(carrier["carrier_id"]))
         return cls(
             {point.delivery_point_id: point for point in map(DeliveryPoint.of, reference["delivery_point"])},
             {
@@ -268,6 +277,12 @@ class DeliveryTerms:
                 dc: max((v.capacity for v in roster), key=lambda c: (c.cases, c.kg))
                 for dc, roster in fleet.by_dc.items()
             },
+            {
+                int(point["delivery_point_id"]): districts[int(point["okres_id"])]
+                for point in reference["delivery_point"]
+                if point["okres_id"] not in (None, "") and int(point["okres_id"]) in districts
+            },
+            {site["code"]: tuple(carriers[int(site["site_id"])]) for site in reference["site"] if site["kind"] == "dc"},
         )
 
 
