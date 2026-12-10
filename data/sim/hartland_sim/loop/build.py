@@ -55,16 +55,17 @@ import os
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from hartland_sim.config import StoriesConfig, WorldConfig
+from hartland_sim.config import StoriesConfig, WorldConfig, inventory
 from hartland_sim.dates import quarter_start
 from hartland_sim.evaluation import admit
 from hartland_sim.io.csv_writer import CsvWriter
-from hartland_sim.io.delivery_costs import LINE_BACKUP, LINE_PARTIAL, SALES_LINES, DeliveryCosts
+from hartland_sim.io.delivery_costs import BACKUPS, PARTIALS, DeliveryCosts
 from hartland_sim.loop import pilot as pilots
 from hartland_sim.loop.day import Loop, Report
 from hartland_sim.loop.routes import DeliveryTerms
@@ -239,7 +240,7 @@ def prolong(run: Path, until: date, world: WorldConfig | None = None, stories: S
 
 def _delivery_terms(run: Path) -> DeliveryTerms:
     reference = tables()
-    for name in ("site", "sku", "carrier", "vehicle", "delivery_point"):
+    for name in ("site", "sku", "carrier", "vehicle", "delivery_point", "region", "area", "area_okres"):
         with (run / f"{name}.csv").open(encoding="utf-8", newline="") as source:
             reference[name].extend(csv.DictReader(source))
     return DeliveryTerms.of(reference)
@@ -285,23 +286,25 @@ def _recover(run: Path, done: date) -> date | None:
     mark = json.loads(path.read_text(encoding="utf-8"))
     since = date.fromisoformat(mark["from"])
     if since < done:
-        (run / LINE_BACKUP).unlink(missing_ok=True)
+        for filename in BACKUPS.values():
+            (run / filename).unlink(missing_ok=True)
         path.unlink()
         return None
     if since > done:
         raise ValueError(f"{run}'s unfinished prolong starts {since}, after its _sim_meta's {done}; build it again")
     sizes: dict[str, int] = mark["sizes"]
     files = {p.name: p for p in sorted(run.glob("*.csv")) if _appended(p)}
-    backup = run / LINE_BACKUP
-    if backup.exists():
-        files[SALES_LINES] = backup
+    backups = {name: run / filename for name, filename in BACKUPS.items() if (run / filename).exists()}
+    files.update(backups)
     lost = sorted(name for name, size in sizes.items() if name not in files or files[name].stat().st_size < size)
     if lost:
         raise ValueError(f"{run}'s unfinished prolong cannot be cut back ({', '.join(lost)}); build it again")
-    if backup.exists():
-        files[SALES_LINES] = run / SALES_LINES
-        backup.replace(files[SALES_LINES])
-    (run / LINE_PARTIAL).unlink(missing_ok=True)
+    for name, backup in backups.items():
+        files[name] = run / name
+        backup.replace(files[name])
+        backup.unlink(missing_ok=True)  # rename is a no-op if both names still link to the original inode.
+    for partial in PARTIALS.values():
+        (run / partial).unlink(missing_ok=True)
     for name, file in files.items():
         if name in sizes:
             os.truncate(file, sizes[name])
@@ -328,7 +331,8 @@ def _end(run: Path, loop: Loop, world: WorldConfig, stories: StoriesConfig, sinc
     Checkpoint.of(state).save(run, keep=keep)
     meta = opening.meta(world, stories, state.day, state.pilot)
     meta.save(run)
-    (run / LINE_BACKUP).unlink(missing_ok=True)
+    for backup in BACKUPS.values():
+        (run / backup).unlink(missing_ok=True)
     (run / PROLONG_MARK).unlink(missing_ok=True)
     return meta
 
@@ -414,12 +418,70 @@ def _delivery_report(run: Path, entry: dict[str, Any]) -> None:
     if not daily:
         return
     days = [(day, info) for day, info in daily.items() if info["planned_day"]]
+    through = max(daily)
+    plan_totals: Counter[str] = Counter()
+    for _, info in days:
+        if info["planned_day"] <= through:
+            plan_totals.update(
+                {
+                    name: info[name]
+                    for name in (
+                        "initial_shipments",
+                        "geocoded_shipments",
+                        "geocoded_cases",
+                        "initial_routed",
+                        "initial_routed_cases",
+                        "missing_coordinates",
+                        "unassigned",
+                    )
+                }
+            )
+    quiet = [info for info in daily.values() if not info["events"]]
+    all_days = list(daily.values())
+    event_mix: Counter[str] = Counter()
+    resolution_mix: Counter[str] = Counter()
+    for info in all_days:
+        event_mix.update(info["events"])
+        resolution_mix.update(info["resolutions"])
+
+    def share(num: int, den: int, scale: int = 1) -> str:
+        counts = f"{num / scale:.3f} / {den / scale:.3f}" if scale > 1 else f"{num} / {den}"
+        return f"{counts} ({100 * num / den:.2f} %)" if den else counts
+
     lines = [
         "# Plán rozvozu",
         "",
-        "| Den plánu | Den rozvozu | Trasy | Zastávky | Bez souřadnic | Bez trasy | Mimo okno | ms |",
-        "|---|---|---:|---:|---:|---:|---:|---:|",
+        f"Pokrytí podle dne rozvozu do {through}, první přiřazení zásilek:",
+        "",
+        f"- Všechny zásilky: {share(plan_totals['initial_routed'], plan_totals['initial_shipments'])}.",
+        f"- Zásilky se souřadnicemi: {share(plan_totals['initial_routed'], plan_totals['geocoded_shipments'])}.",
+        f"- Kartony v zásilkách se souřadnicemi: "
+        f"{share(plan_totals['initial_routed_cases'], plan_totals['geocoded_cases'], 1000)}.",
+        f"- Zásilky bez souřadnic: {plan_totals['missing_coordinates']}.",
+        f"- Zásilky se souřadnicemi bez trasy: {plan_totals['unassigned']}.",
+        "",
+        "Včas a v plném rozsahu (OTIF) u zásilek s trasou:",
+        "",
+        f"- Všechny dny: {share(sum(info['otif'] for info in all_days), sum(info['eligible'] for info in all_days))}.",
+        f"- Dny bez události: {share(sum(info['otif'] for info in quiet), sum(info['eligible'] for info in quiet))}.",
+        f"- Nové verze tras po přeplánování: {sum(info['replans'] for info in all_days)}.",
+        "",
     ]
+    codes = inventory().codes
+    for title, counts, vocabulary in (
+        ("Události", event_mix, "event_kind"),
+        ("Rozhodnutí", resolution_mix, "resolution"),
+    ):
+        if counts:
+            lines.extend(
+                [f"## {title}", "", *[f"- {codes[vocabulary][code]}: {n}" for code, n in sorted(counts.items())], ""]
+            )
+    lines.extend(
+        [
+            "| Den plánu | Den rozvozu | Trasy | Zastávky | Bez souřadnic | Bez trasy | Mimo okno | ms |",
+            "|---|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
     for day, info in days:
         lines.append(
             f"| {day} | {info['planned_day']} | {info['routes']} | {info['stops']} | {info['missing_coordinates']} "

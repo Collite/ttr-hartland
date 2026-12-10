@@ -366,6 +366,15 @@ delivery:
   parcel_carriers: 1
   inbound_carriers: 1
   events_per_route_day: 0.03
+  events:
+    kind_weights: { breakdown: 0.25, late: 0.40, no_show: 0.10, road_closure: 0.10, refused: 0.10, short_picked: 0.05 }
+    monday_multiplier: 4
+    severe_multiplier: 6
+    severe_weather_share: 0.75
+  # Synthetic demo tariffs in CZK. Fixed fees are per calendar month and handling is per picked case.
+  warehouse_rates:
+    DC-JIRNY: { fixed_amount: 650000.00, rate_per_case: 8.50 }
+    DC-MODRICE: { fixed_amount: 720000.00, rate_per_case: 9.25 }
   # The vehicle classes' capacities; each carrier's fleet is in reference/carrier.csv.
   capacity:
     van: { cases: 120, kg: 900 }

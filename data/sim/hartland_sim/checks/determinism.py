@@ -12,8 +12,9 @@ checkpoint: a restored `World` pickles equal, not byte-identical (⚑R201-B, `wo
   - the sales plan rows made by `day` (a row of month M, version v is made on the day before M − (E − v) months,
     E the months the roll plans), and supply plan rows issued on the preceding month-end;
   - the stock snapshots, movements, inbound trips and goods receipts (with their lines) through `day`;
-  - the shipments, routes and planned stops through `day`. Delivery cost on an order line is mutable as later
-    shipments of that line are routed, so the closed-line hash excludes that column.
+  - the shipments, routes, stops, incidents and their cases through `day`, and closed monthly DC invoices.
+    Shipment outcomes can change when a carried shipment plays on a later day. These outcomes and the mutable
+    line delivery cost are excluded here and compared in the full straight-build versus prolong check.
   The tables a build's end renders (the state tables, the promotions' status) and its own files (`_sim_meta`,
   `_sim_checkpoint`) are not closed documents. Each table's rows count as a sorted list of their text, so the order
   they were appended in does not.
@@ -28,7 +29,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from hartland_sim.config import WorldConfig
-from hartland_sim.dates import add_months
+from hartland_sim.dates import add_months, month_end
 from hartland_sim.setup.opening import OWN, RENDERED
 
 Keep = Callable[[dict[str, str]], bool]
@@ -40,7 +41,7 @@ def hashes(run: Path) -> dict[str, str]:
 
 
 def _digest(
-    path: Path, keep: Keep | None = None, column: str | None = None, *, mutable: str | None = None
+    path: Path, keep: Keep | None = None, column: str | None = None, *, mutable: tuple[str, ...] = ()
 ) -> tuple[str, set[str]]:
     """The sha256 of `path`'s rows that `keep` keeps (module docstring), and their values of `column` — the ids the
     children's rows are kept by, collected in the same pass (none without a `column`)."""
@@ -48,8 +49,7 @@ def _digest(
         reader = csv.reader(source)
         header = next(reader, [])
         rows = [row for row in reader if keep is None or keep(dict(zip(header, row, strict=True)))]
-    if mutable in header:
-        changed = header.index(mutable)
+    for changed in (header.index(name) for name in mutable if name in header):
         for row in rows:
             row[changed] = ""
     out = hashlib.sha256(",".join(header).encode() + b"\n")
@@ -93,6 +93,7 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         "stock_movement": lambda row: row["day"] <= last,
         "shipment": lambda row: row["planned_day"] <= last,
         "route": lambda row: row["day"] <= last,
+        "dc_invoice": lambda row: month_end(date.fromisoformat(row["month"])) <= day,
     }
     keys = {
         "sales_order": "sales_order_id",
@@ -107,11 +108,14 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
     for name, keep in by_date.items():
         path = run / f"{name}.csv"
         if path.is_file():
-            out[name], ids[name] = _digest(path, keep, keys.get(name))
+            mutable = ("status", "delivered_at", "otif") if name == "shipment" else ()
+            out[name], ids[name] = _digest(path, keep, keys.get(name), mutable=mutable)
     children = {  # a child's rows by its parent's kept ids, and its own ids when a grandchild needs them
         "sales_order_line": ("sales_order", "sales_order_id", "sales_order_line_id"),
         "goods_receipt_line": ("goods_receipt", "goods_receipt_id", None),
         "route_stop": ("route", "route_id", None),
+        "delivery_event": ("route", "route_id", "delivery_event_id"),
+        "dispatch_case": ("delivery_event", "delivery_event_id", None),
         "sales_order_line_discount": ("sales_order_line", "sales_order_line_id", None),
         "standard_price": ("standard_price_list", "standard_price_list_id", None),
         "channel_price": ("channel_price_list", "channel_price_list_id", None),
@@ -126,7 +130,7 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
                 path,
                 _within(column, ids.get(parent, set())),
                 key,
-                mutable="delivery_cost_case" if name == "sales_order_line" else None,
+                mutable=("delivery_cost_case",) if name == "sales_order_line" else (),
             )
     for path in sorted(run.glob("*.csv")):
         name = path.stem
