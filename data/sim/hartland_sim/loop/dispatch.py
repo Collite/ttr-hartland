@@ -1,13 +1,15 @@
 """Resolve incidents on routed deliveries without changing the outbound planner."""
 
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from hartland_sim.ids import row_id
 from hartland_sim.loop.events import EventDraw, EventPolicy, PlayedRoute, play_route
-from hartland_sim.loop.routes import DeliveryTerms, RoadRoute, Shipment, _minute, render_route
-from hartland_sim.loop.vrp import Stop, Vehicle, plan_in_order
+from hartland_sim.loop.pricing import halere
+from hartland_sim.loop.routes import DeliveryTerms, RoadRoute, Shipment, _minute, line_costs, render_route
+from hartland_sim.loop.vrp import Stop, Vehicle, plan_in_order, road_distances
 from hartland_sim.loop.weather import Climate
 from hartland_sim.setup.rows import Row, Tables, row, tables
 
@@ -22,6 +24,8 @@ class DayPlayback:
     patches: list[tuple[str, int, Row]] = field(default_factory=list)
     carried: list[Shipment] = field(default_factory=list)
     played: list[PlayedRoute] = field(default_factory=list)
+    actual_line_cents: defaultdict[int, int] = field(default_factory=lambda: defaultdict(int))
+    payable: dict[int, tuple[int, int]] = field(default_factory=dict)
 
 
 @dataclass
@@ -31,6 +35,11 @@ class Trip:
     delays: dict[int, float] = field(default_factory=dict)
     fraction: dict[int, float] = field(default_factory=dict)
     stopped: bool = False
+    no_show: bool = False
+    additional_km: float = 0.0
+    interrupted: tuple[Shipment, ...] = ()
+    closed_case: Row | None = None
+    original_cost: float = 0.0
 
     @property
     def vehicle_id(self) -> int:
@@ -53,6 +62,7 @@ def _amend(
     departure: float,
     earliest: float = 0,
     append_at: int = 0,
+    enforce_shift: bool = True,
 ) -> RoadRoute | None:
     stops = []
     for pos, shipment in enumerate(shipments):
@@ -74,7 +84,11 @@ def _amend(
     scheduled = plan_in_order(route.depot, stops, vehicle, departure)
     if scheduled is None:
         return None
-    if scheduled.stops and scheduled.stops[-1].arrival_minutes + stops[-1].unloading_minutes > SHIFT_END:
+    if (
+        enforce_shift
+        and scheduled.stops
+        and scheduled.stops[-1].arrival_minutes + stops[-1].unloading_minutes > SHIFT_END
+    ):
         return None
     plan = route.rows.route
     same_vehicle = route.vehicle.vehicle_id == vehicle.vehicle_id
@@ -200,7 +214,11 @@ def _incident(
         cargo = plan.shipments[split:]
         resolution, extra_cost = _reassign(trip, trips, terms.fleet.available(trip.dc), cargo, ready, result)
         prefix = _amend(
-            plan, plan.shipments[:split], plan.vehicle, departure=_elapsed(plan.rows.route["planned_departure"])
+            plan,
+            plan.shipments[:split],
+            plan.vehicle,
+            departure=_elapsed(plan.rows.route["planned_departure"]),
+            enforce_shift=False,
         )
         if prefix is None:
             raise ValueError(
@@ -208,6 +226,15 @@ def _incident(
             )
         _register(result, prefix, plan)
         trip.route, trip.stopped = prefix, True
+        trip.interrupted = cargo
+        trip.no_show = event.kind == "no_show"
+        if not trip.no_show:
+            last = prefix.shipments[-1].point.coordinates if prefix.shipments else plan.depot
+            incident = cargo[0].point.coordinates
+            if last is None or incident is None:
+                raise ValueError(f"missing coordinates on interrupted route {plan.rows.route['route_id']}")
+            km = road_distances((last, incident, plan.depot))
+            trip.additional_km = float(km[0, 1] + km[1, 2] - km[0, 2])
         moved = len(cargo) if resolution != "next_day" else 0
         slipped = len(cargo) if resolution == "next_day" else 0
         note = _NOTES[resolution]
@@ -236,21 +263,23 @@ def _incident(
             reported_by="customer" if event.kind == "refused" else "driver",
         )
     )
-    result.rows["dispatch_case"].append(
-        row(
-            "dispatch_case",
-            dispatch_case_id=row_id("dispatch_case", delivery_event=event_id),
-            delivery_event_id=event_id,
-            opened_at=occurred_at,
-            closed_at=occurred_at + timedelta(minutes=event.minutes_lost),
-            dispatcher_employee_id=dispatcher(trip.dc),
-            resolution=resolution,
-            extra_cost=extra_cost,
-            stops_moved=moved,
-            stops_slipped=slipped,
-            note=note,
-        )
+    case = row(
+        "dispatch_case",
+        dispatch_case_id=row_id("dispatch_case", delivery_event=event_id),
+        delivery_event_id=event_id,
+        opened_at=occurred_at,
+        closed_at=occurred_at + timedelta(minutes=event.minutes_lost),
+        dispatcher_employee_id=dispatcher(trip.dc),
+        resolution=resolution,
+        extra_cost=extra_cost,
+        stops_moved=moved,
+        stops_slipped=slipped,
+        note=note,
     )
+    result.rows["dispatch_case"].append(case)
+    if trip.stopped:
+        trip.closed_case = case
+        trip.original_cost = float(plan.rows.route["planned_cost"])
 
 
 def play_day(
@@ -281,4 +310,23 @@ def play_day(
         played = play_route(trip.route, delays=trip.delays, story_delay=trip.story_delay, fraction=trip.fraction)
         result.played.append(played)
         result.patches.extend(played.outcomes())
+        _charge(result, trip, played)
     return result
+
+
+def _charge(result: DayPlayback, trip: Trip, played: PlayedRoute) -> None:
+    route_id: int = trip.route.rows.route["route_id"]
+    vehicle = trip.route.vehicle
+    if vehicle.carrier_id is None:
+        raise ValueError(f"route {route_id} has no contracted carrier")
+    km = round(played.actual_km + trip.additional_km, 1)
+    cents = 0 if trip.no_show else halere(vehicle.route_cost(km, len(played.stops)))
+    result.patches.append(("route", route_id, {"actual_km": km, "actual_cost": cents / 100}))
+    result.payable[route_id] = (vehicle.carrier_id, cents)
+    if trip.closed_case is not None:
+        extra = halere(trip.closed_case["extra_cost"]) + cents - halere(trip.original_cost)
+        trip.closed_case["extra_cost"] = extra / 100
+    cargo = [line for shipment in (*trip.route.shipments, *trip.interrupted) for line in shipment.cargo]
+    if cargo:
+        for line, share in line_costs(cargo, cents).items():
+            result.actual_line_cents[line] += share

@@ -55,12 +55,13 @@ import os
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from hartland_sim.config import StoriesConfig, WorldConfig
+from hartland_sim.config import StoriesConfig, WorldConfig, inventory
 from hartland_sim.dates import quarter_start
 from hartland_sim.evaluation import admit
 from hartland_sim.io.csv_writer import CsvWriter
@@ -301,6 +302,7 @@ def _recover(run: Path, done: date) -> date | None:
     for name, backup in backups.items():
         files[name] = run / name
         backup.replace(files[name])
+        backup.unlink(missing_ok=True)  # rename is a no-op if both names still link to the original inode.
     for partial in PARTIALS.values():
         (run / partial).unlink(missing_ok=True)
     for name, file in files.items():
@@ -416,12 +418,70 @@ def _delivery_report(run: Path, entry: dict[str, Any]) -> None:
     if not daily:
         return
     days = [(day, info) for day, info in daily.items() if info["planned_day"]]
+    through = max(daily)
+    plan_totals: Counter[str] = Counter()
+    for _, info in days:
+        if info["planned_day"] <= through:
+            plan_totals.update(
+                {
+                    name: info[name]
+                    for name in (
+                        "initial_shipments",
+                        "geocoded_shipments",
+                        "geocoded_cases",
+                        "initial_routed",
+                        "initial_routed_cases",
+                        "missing_coordinates",
+                        "unassigned",
+                    )
+                }
+            )
+    quiet = [info for info in daily.values() if not info["events"]]
+    all_days = list(daily.values())
+    event_mix: Counter[str] = Counter()
+    resolution_mix: Counter[str] = Counter()
+    for info in all_days:
+        event_mix.update(info["events"])
+        resolution_mix.update(info["resolutions"])
+
+    def share(num: int, den: int, scale: int = 1) -> str:
+        counts = f"{num / scale:.3f} / {den / scale:.3f}" if scale > 1 else f"{num} / {den}"
+        return f"{counts} ({100 * num / den:.2f} %)" if den else counts
+
     lines = [
         "# Plán rozvozu",
         "",
-        "| Den plánu | Den rozvozu | Trasy | Zastávky | Bez souřadnic | Bez trasy | Mimo okno | ms |",
-        "|---|---|---:|---:|---:|---:|---:|---:|",
+        f"Pokrytí podle dne rozvozu do {through}, první přiřazení zásilek:",
+        "",
+        f"- Všechny zásilky: {share(plan_totals['initial_routed'], plan_totals['initial_shipments'])}.",
+        f"- Zásilky se souřadnicemi: {share(plan_totals['initial_routed'], plan_totals['geocoded_shipments'])}.",
+        f"- Kartony v zásilkách se souřadnicemi: "
+        f"{share(plan_totals['initial_routed_cases'], plan_totals['geocoded_cases'], 1000)}.",
+        f"- Zásilky bez souřadnic: {plan_totals['missing_coordinates']}.",
+        f"- Zásilky se souřadnicemi bez trasy: {plan_totals['unassigned']}.",
+        "",
+        "Včas a v plném rozsahu (OTIF) u zásilek s trasou:",
+        "",
+        f"- Všechny dny: {share(sum(info['otif'] for info in all_days), sum(info['eligible'] for info in all_days))}.",
+        f"- Dny bez události: {share(sum(info['otif'] for info in quiet), sum(info['eligible'] for info in quiet))}.",
+        f"- Nové verze tras po přeplánování: {sum(info['replans'] for info in all_days)}.",
+        "",
     ]
+    codes = inventory().codes
+    for title, counts, vocabulary in (
+        ("Události", event_mix, "event_kind"),
+        ("Rozhodnutí", resolution_mix, "resolution"),
+    ):
+        if counts:
+            lines.extend(
+                [f"## {title}", "", *[f"- {codes[vocabulary][code]}: {n}" for code, n in sorted(counts.items())], ""]
+            )
+    lines.extend(
+        [
+            "| Den plánu | Den rozvozu | Trasy | Zastávky | Bez souřadnic | Bez trasy | Mimo okno | ms |",
+            "|---|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
     for day, info in days:
         lines.append(
             f"| {day} | {info['planned_day']} | {info['routes']} | {info['stops']} | {info['missing_coordinates']} "

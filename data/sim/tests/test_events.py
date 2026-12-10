@@ -170,3 +170,32 @@ def test_dispatch_replaces_routes_or_resolves_refusal_through_frozen_fields(
     else:
         assert outcomes[0]["status"] == "delivered"
         assert event["route_id"] in {route.rows.route["route_id"] for route in [trip.route for trip in played.played]}
+
+
+def test_carried_route_cost_keeps_previous_share_and_replaces_new_plan() -> None:
+    from hartland_sim.loop.delivery_finance import replace_planned_costs
+    from hartland_sim.loop.routes import DeliveryState
+
+    route = road_route()
+    line, planned = next(iter(route.rows.line_cost_cents.items()))
+    state = DeliveryState(line_cost_cents={line: 1700 + planned})
+    other = next(key for key in route.rows.line_cost_cents if key != line)
+    state.line_cost_cents[other] = route.rows.line_cost_cents[other]
+    result = replace_planned_costs(state, (route,), {line: 1900, other: 150})
+    assert result == {line: 3600, other: 150}
+    assert state.line_cost_cents == result
+
+
+def test_warehouse_invoices_use_synthetic_tariffs_only_at_month_close() -> None:
+    from hartland_sim.config import WarehouseRate
+    from hartland_sim.loop.delivery_finance import warehouse_day
+    from hartland_sim.loop.routes import DeliveryState
+
+    state = DeliveryState()
+    rates = {"DC-TEST": WarehouseRate(fixed_amount=100, rate_per_case=1.5)}
+    codes = {11: "DC-TEST", 22: "DC-TARIFF-PENDING"}
+    assert not warehouse_day(state, date(2024, 1, 8), [{"dc_site_id": 11, "cases": 6.25}], codes, rates)
+    (invoice,) = warehouse_day(state, date(2024, 1, 31), [{"dc_site_id": 11, "cases": 3.75}], codes, rates)
+    assert (invoice["month"], invoice["cases_handled"], invoice["amount"]) == (date(2024, 1, 1), 10, 115)
+    assert state.warehouse_cases == {}
+    assert not warehouse_day(state, date(2024, 2, 29), [{"dc_site_id": 22, "cases": 5}], codes, {})

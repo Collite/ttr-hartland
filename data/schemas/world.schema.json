@@ -1998,6 +1998,18 @@
             "severe_weather_share": {"type": "number", "exclusiveMinimum": 0.5, "maximum": 1}
           }
         },
+        "warehouse_rates": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fixed_amount", "rate_per_case"],
+            "properties": {
+              "fixed_amount": {"type": "number", "minimum": 0},
+              "rate_per_case": {"type": "number", "minimum": 0}
+            }
+          }
+        },
         "capacity": {
           "type": "object",
           "additionalProperties": false,

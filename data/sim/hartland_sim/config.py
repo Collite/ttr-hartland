@@ -507,6 +507,12 @@ class DeliveryEvents:
 
 
 @dataclass(frozen=True)
+class WarehouseRate:
+    fixed_amount: float
+    rate_per_case: float
+
+
+@dataclass(frozen=True)
 class Delivery:
     carriers_per_dc: int
     parcel_carriers: int
@@ -515,6 +521,7 @@ class Delivery:
     events: DeliveryEvents
     capacity: Mapping[str, Capacity]  # vehicle class → capacity
     windows: Mapping[str, Window]  # kind of delivery point → its window
+    warehouse_rates: Mapping[str, WarehouseRate] = dataclasses.field(default_factory=lambda: types.MappingProxyType({}))
 
 
 @dataclass(frozen=True)
