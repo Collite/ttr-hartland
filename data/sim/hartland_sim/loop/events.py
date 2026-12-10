@@ -142,6 +142,10 @@ def play_route(
         at = left + timedelta(minutes=float(drive) + (delays.get(seq, 0.0) if delays is not None else 0.0))
         opens, closes = shipment.point.window
         planned_arrival: datetime = stop["planned_arrival"]
+        hold = route.hold_until.get(shipment.shipment_id)
+        if hold is not None:
+            midnight = datetime.combine(planned_arrival.date(), time.min, planned_arrival.tzinfo)
+            at = max(at, midnight + timedelta(minutes=hold))
         if opens is not None:
             at = max(at, datetime.combine(planned_arrival.date(), time.fromisoformat(opens), planned_arrival.tzinfo))
         if seq == 1 and story_delay:

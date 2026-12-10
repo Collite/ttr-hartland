@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from math import ceil
 
 from hartland_sim.ids import row_id
 from hartland_sim.loop.events import EventDraw, EventPolicy, PlayedRoute, play_route
@@ -65,19 +66,23 @@ def _amend(
     enforce_shift: bool = True,
 ) -> RoadRoute | None:
     stops = []
+    holds = {}
     for pos, shipment in enumerate(shipments):
         point = shipment.point
         if point.coordinates is None:
             raise ValueError(f"shipment {shipment.shipment_id} on a route has no coordinates")
         opens, closes = map(_minute, point.window)
-        floor = max(opens or 0, int(earliest + 1)) if earliest and pos >= append_at else opens
+        hold = max(route.hold_until.get(shipment.shipment_id, 0), earliest if pos >= append_at else 0)
+        if hold:
+            holds[shipment.shipment_id] = hold
+            opens = max(opens or 0, ceil(hold))
         stops.append(
             Stop(
                 shipment.shipment_id,
                 point.coordinates,
                 shipment.cases,
                 shipment.weight_kg,
-                (floor, closes),
+                (opens, closes),
                 point.unloading_minutes,
             )
         )
@@ -103,7 +108,7 @@ def _amend(
         departure_minutes=departure,
     )
     source_id = route.noise_route_id if route.noise_route_id is not None else plan["route_id"]
-    return RoadRoute(rendered, vehicle, route.depot, shipments, source_id if same_vehicle else None)
+    return RoadRoute(rendered, vehicle, route.depot, shipments, source_id if same_vehicle else None, holds)
 
 
 def _register(result: DayPlayback, new: RoadRoute, old: RoadRoute | None = None) -> None:
@@ -301,7 +306,7 @@ def play_day(
             at = (
                 route.rows.route["planned_departure"]
                 if event.kind == "no_show"
-                else route.rows.stops[event.seq - 1]["planned_arrival"]
+                else play_route(route, story_delay=delay).stops[event.seq - 1].arrival
             )
             incidents.append((at, trip.vehicle_id, trip, event))
     for at, _, trip, event in sorted(incidents, key=lambda item: item[:2]):

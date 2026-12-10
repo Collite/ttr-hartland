@@ -175,6 +175,7 @@ class RoadRoute:
     depot: tuple[float, float]
     shipments: tuple[Shipment, ...]
     noise_route_id: int | None = None
+    hold_until: Mapping[int, float] = field(default_factory=dict)
 
 
 def line_costs(cargo: Sequence[PickedCargo], cents: int) -> dict[int, int]:

@@ -169,6 +169,7 @@ def test_dispatch_replaces_routes_or_resolves_refusal_through_frozen_fields(
         assert carried.original_day == DAY and carried.shipment_id == 1
     else:
         assert outcomes[0]["status"] == "delivered"
+        assert outcomes[0]["delivered_at"] >= case["closed_at"]
         assert event["route_id"] in {route.rows.route["route_id"] for route in [trip.route for trip in played.played]}
 
 
