@@ -200,3 +200,18 @@ def test_warehouse_invoices_use_synthetic_tariffs_only_at_month_close() -> None:
     assert (invoice["month"], invoice["cases_handled"], invoice["amount"]) == (date(2024, 1, 1), 10, 115)
     assert state.warehouse_cases == {}
     assert not warehouse_day(state, date(2024, 2, 29), [{"dc_site_id": 22, "cases": 5}], codes, {})
+
+
+def test_warehouse_invoice_rounds_fractional_cases_to_even_halere() -> None:
+    from hartland_sim.config import WarehouseRate
+    from hartland_sim.loop.delivery_finance import warehouse_day
+    from hartland_sim.loop.routes import DeliveryState
+
+    invoices = warehouse_day(
+        DeliveryState(),
+        date(2024, 2, 29),
+        [{"dc_site_id": 11, "cases": 0.050}, {"dc_site_id": 22, "cases": 0.060}],
+        {11: "DC-A", 22: "DC-B"},
+        {"DC-A": WarehouseRate(100, 8.50), "DC-B": WarehouseRate(200, 9.25)},
+    )
+    assert [invoice["amount"] for invoice in invoices] == [100.42, 200.56]

@@ -7,7 +7,7 @@ from datetime import date
 from hartland_sim.config import WarehouseRate
 from hartland_sim.dates import month_end
 from hartland_sim.ids import row_id
-from hartland_sim.loop.pricing import halere, milli
+from hartland_sim.loop.pricing import halere, milli, times
 from hartland_sim.loop.routes import DeliveryState, RoadRoute
 from hartland_sim.setup.rows import Row, row
 
@@ -42,17 +42,18 @@ def warehouse_day(
         rate = rates.get(code)
         if rate is None:
             continue
-        cases = state.warehouse_cases.get(dc, 0) / 1000
-        amount = halere(rate.fixed_amount) + halere(rate.rate_per_case * cases)
+        cases = state.warehouse_cases.get(dc, 0)
+        fixed, handling = halere(rate.fixed_amount), halere(rate.rate_per_case)
+        amount = fixed + times(handling, cases)
         invoices.append(
             row(
                 "dc_invoice",
                 dc_invoice_id=row_id("dc_invoice", dc=dc, month=month),
                 dc_site_id=dc,
                 month=month,
-                fixed_amount=rate.fixed_amount,
-                cases_handled=cases,
-                rate_per_case=rate.rate_per_case,
+                fixed_amount=fixed / 100,
+                cases_handled=cases / 1000,
+                rate_per_case=handling / 100,
                 amount=amount / 100,
             )
         )
