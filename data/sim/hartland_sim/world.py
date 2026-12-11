@@ -324,6 +324,18 @@ class OpenInvoice:
     issued_on: date
     due_on: date
     open_amount: float  # CZK without VAT, as the credit limits are
+    gross_open: int = 0  # haléře, including VAT
+    gross_original: int = 0
+    net_original: int = 0
+    invoice_no: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduledPayment:
+    customer_id: int
+    amount: int  # haléře
+    method: str
+    invoice_id: int | None = None  # prepaid charge or refund; ordinary receipts allocate FIFO
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,6 +430,13 @@ class World:
     open_shipments: dict[int, object] = field(default_factory=dict)  # G3
     delivery: DeliveryState | None = None
     open_invoices: dict[int, OpenInvoice] = field(default_factory=dict)  # G4: by invoice_id
+    invoice_index: dict[int, dict[int, None]] | None = None  # insertion order is oldest issue first
+    scheduled_payments: dict[date, list[ScheduledPayment]] = field(default_factory=dict)
+    scheduled_dunning: dict[date, list[tuple[int, int]]] = field(default_factory=dict)
+    payment_behaviour: dict[int, str] = field(default_factory=dict)
+    occasional_pins: tuple[int, ...] = ()
+    chronic_days: tuple[int, int] = (30, 60)
+    occasional_late_share: float = 0.4
     billing_lines: dict[int, BillingLine] = field(default_factory=dict)  # prices retained for picks and retries
     collective_billing: dict[tuple[date, int], dict[int, BillingLine]] = field(default_factory=dict)
     tourplans: dict[int, Tourplan] = field(default_factory=dict)  # G2 S2.1: by tourplan_id, closed ones too
@@ -468,6 +487,11 @@ class World:
             if held.on(day):
                 return held
         return None
+
+    def customer_invoices(self, customer_id: int) -> list[OpenInvoice]:
+        if self.invoice_index is None:
+            return [invoice for invoice in self.open_invoices.values() if invoice.customer_id == customer_id]
+        return [self.open_invoices[ident] for ident in self.invoice_index.get(customer_id, ())]
 
     def add_agreement(self, agreement_id: int, agreement: Agreement) -> None:
         """The one way an agreement comes in: never over another (`ValueError`), and never removed after — it ends by

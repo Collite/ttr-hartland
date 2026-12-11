@@ -1,11 +1,12 @@
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 
 from hartland_sim.config import WorldConfig
 from hartland_sim.loop.events import StopOutcome
-from hartland_sim.loop.finance import invoice_day
+from hartland_sim.loop.finance import Patch, dun_day, invoice_day, open_receivable, pay_day, write_invoice
 from hartland_sim.loop.routes import DeliveryPoint, PickedCargo, Shipment
-from hartland_sim.setup.rows import Row
-from hartland_sim.world import Customer, World
+from hartland_sim.setup.rows import Row, tables
+from hartland_sim.world import BillingLine, Customer, ScheduledPayment, World
 
 CONFIG = WorldConfig.load()
 DAY = date(2024, 1, 30)
@@ -89,3 +90,55 @@ def test_collective_bills_each_ka_at_month_close_and_adds_retries_to_their_line(
     assert all(r["shipment_id"] is None and r["sales_order_id"] is None for r in made["invoice"])
     assert sum(line["sales_order_line_id"] == 21 for line in made["invoice_line"]) == 1
     assert next(line for line in made["invoice_line"] if line["sales_order_line_id"] == 21)["qty_cases"] == 3
+
+
+def test_prepaid_and_refund_settle_their_gross_through_matching_allocations() -> None:
+    world = World(DAY, customers={2: customer(2, "web")})
+    made, _ = invoice_day(world, CONFIG, DAY, [billing_order(12, 2, 31)], [], set())
+    invoice = made["invoice"][0]
+    open_receivable(world, CONFIG, invoice)
+    patches: list[Patch] = []
+    assert pay_day(world, DAY, made, patches) == {2}
+    assert made["payment"][0]["method"] == "prepaid"
+    assert made["payment"][0]["amount"] == invoice["gross_amount"] == made["payment_allocation"][0]["amount"]
+    assert not world.open_invoices
+    credit = write_invoice(
+        made,
+        CONFIG,
+        DAY,
+        "DOB-31",
+        [BillingLine(31, 12, 2, -1000, 10111, 1200)],
+        0,
+        credit_reason="damaged",
+    )
+    open_receivable(world, CONFIG, credit)
+    pay_day(world, DAY + timedelta(days=1), made, patches)
+    assert made["payment_allocation"][-1]["amount"] == credit["gross_amount"] < 0
+    assert not world.open_invoices
+
+
+def test_payment_allocates_gross_fifo_and_stops_second_dunning() -> None:
+    picked = BillingLine(21, 11, 1, 1000, 10000, 1200)
+    world = World(DAY, customers={1: customer(1, "small_retail")})
+    out = tables()
+    a = write_invoice(out, CONFIG, DAY, "FV-1", [picked], 14)
+    b = write_invoice(out, CONFIG, DAY, "FV-2", [replace(picked, line_id=22)], 14)
+    open_receivable(world, CONFIG, a)
+    open_receivable(world, CONFIG, b)
+    due = a["due_on"]
+    patches: list[Patch] = []
+    world.scheduled_payments.clear()
+    world.scheduled_payments[due + timedelta(days=8)] = [ScheduledPayment(1, 16800, "transfer")]
+    dun_day(world, due + timedelta(days=7), out, patches)
+    pay_day(world, due + timedelta(days=8), out, patches)
+    assert [(item["invoice_id"], item["amount"]) for item in out["payment_allocation"]] == [
+        (a["invoice_id"], 112),
+        (b["invoice_id"], 56),
+    ]
+    assert world.open_invoices[b["invoice_id"]].open_amount == 50
+    dun_day(world, due + timedelta(days=21), out, patches)
+    assert [(item["invoice_id"], item["level"]) for item in out["dunning"]] == [
+        (a["invoice_id"], 1),
+        (b["invoice_id"], 1),
+        (b["invoice_id"], 2),
+    ]

@@ -2,22 +2,24 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 
-from hartland_sim.config import WorldConfig
+from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import is_working_day, next_working_day
 from hartland_sim.ids import row_id
 from hartland_sim.loop.events import StopOutcome
 from hartland_sim.loop.pricing import halere, milli, times
 from hartland_sim.loop.routes import line_costs
+from hartland_sim.rng import rng, seed_of
 from hartland_sim.setup.customers import payment_days
 from hartland_sim.setup.rows import Row, Tables, row, tables
-from hartland_sim.world import BillingLine, World
+from hartland_sim.world import BillingLine, OpenInvoice, ScheduledPayment, World
 
 COLLECTIVE = {"big_retail", "gas_ka"}
+Patch = tuple[str, int, Row]
 
 
 def round_ratio(num: int, den: int) -> int:
@@ -161,3 +163,159 @@ def invoice_day(
                 write_invoice(out, config, day, f"FV-K-{month:%Y%m}-{customer.code}", lines, days)
     world.billing_lines = {ident: line for ident, line in world.billing_lines.items() if ident in pending}
     return out, delivered
+
+
+def _behaviour(customer_id: int, config: WorldConfig) -> str:
+    mix = config.finance.payment_behaviour
+    draw = rng("payment", customer_id, "behaviour").random()
+    if draw < mix.on_time:
+        return "punctual"
+    if draw < mix.on_time + mix.late_14:
+        return "slow"
+    if draw < mix.on_time + mix.late_14 + mix.late_30:
+        return "chronic_late"
+    return "occasional_late"
+
+
+def setup_payments(world: World, config: WorldConfig, stories: StoriesConfig) -> None:
+    world.payment_behaviour = {ident: _behaviour(ident, config) for ident in world.customers}
+    anomaly = stories.anomaly("A-1")
+    if not anomaly.enabled:
+        return
+    low, high = anomaly.parameters["chronic_days_late"]
+    world.chronic_days = (low, high)
+    world.occasional_late_share = anomaly.parameters["occasional_share_late"]
+    pool = []
+    for customer in world.customers.values():
+        if "chronic_late_payer" in customer.traits:
+            world.payment_behaviour[customer.customer_id] = "chronic_late"
+        elif customer.status == "active" and not customer.traits and customer.channel in {"small_retail", "horeca"}:
+            pool.append(customer.customer_id)
+    pool.sort(key=lambda ident: seed_of("payment", ident, "occasional-pin"))
+    world.occasional_pins = tuple(pool[: anomaly.parameters["occasional"]])
+    world.payment_behaviour.update(dict.fromkeys(world.occasional_pins, "occasional_late"))
+
+
+def _offset(world: World, config: WorldConfig, customer_id: int, invoice_id: int) -> int:
+    draw = rng("payment", customer_id, invoice_id, "offset")
+    kind = world.payment_behaviour.get(customer_id)
+    if kind is None:
+        kind = world.payment_behaviour[customer_id] = _behaviour(customer_id, config)
+    if "chronic_late_payer" in world.customers[customer_id].traits:
+        low, high = world.chronic_days
+    elif kind == "chronic_late":
+        low, high = 15, 45
+    elif kind == "slow":
+        low, high = 1, 10
+    elif kind == "occasional_late" and draw.random() < (
+        world.occasional_late_share if customer_id in world.occasional_pins else 0.15
+    ):
+        low, high = 20, 40
+    else:
+        low, high = -3, 2
+    return int(draw.integers(low, high + 1))
+
+
+def open_receivable(world: World, config: WorldConfig, header: Row) -> None:
+    """Keep the original gross for cash allocation and original net for the credit limit."""
+    ident: int = header["invoice_id"]
+    customer_id: int = header["customer_id"]
+    day: date = header["issued_on"]
+    due: date = header["due_on"]
+    net, gross = halere(header["net_amount"]), halere(header["gross_amount"])
+    if not gross:
+        header["status"] = "paid"
+        return
+    if world.invoice_index is None:
+        world.invoice_index = {}
+        for existing in world.open_invoices.values():
+            world.invoice_index.setdefault(existing.customer_id, {})[existing.invoice_id] = None
+    world.open_invoices[ident] = OpenInvoice(
+        ident, customer_id, day, due, net / 100, gross, gross, net, header["invoice_no"]
+    )
+    world.invoice_index.setdefault(customer_id, {})[ident] = None
+    if gross < 0 or world.customers[customer_id].channel == "web":
+        # A signed customer refund clears its credit note via the same incoming-cash ledger.
+        method = "transfer" if gross < 0 else "prepaid"
+        when = day + timedelta(days=1) if gross < 0 else day
+        world.scheduled_payments.setdefault(when, []).append(ScheduledPayment(customer_id, gross, method, ident))
+        return
+    when = max(day, due + timedelta(days=_offset(world, config, customer_id, ident)))
+    partial = rng("payment", customer_id, ident, "partial").random() < 0.03 and gross > 1
+    first = gross // 2 if partial else gross
+    world.scheduled_payments.setdefault(when, []).append(ScheduledPayment(customer_id, first, "transfer"))
+    if partial:
+        world.scheduled_payments.setdefault(when + timedelta(days=7), []).append(
+            ScheduledPayment(customer_id, gross - first, "transfer")
+        )
+    world.scheduled_dunning.setdefault(due + timedelta(days=1), []).append((ident, 0))
+    for level, delay in enumerate(config.finance.dunning_days_overdue, start=1):
+        world.scheduled_dunning.setdefault(due + timedelta(days=delay), []).append((ident, level))
+
+
+def pay_day(world: World, day: date, out: Tables, patches: list[Patch]) -> set[int]:
+    seq: Counter[int] = Counter()
+    paid_customers = set()
+    for payment in world.scheduled_payments.pop(day, ()):
+        customer_id = payment.customer_id
+        specific = payment.invoice_id
+        invoices = [world.open_invoices[specific]] if specific is not None else world.customer_invoices(customer_id)
+        remaining = payment.amount
+        allocations = []
+        seq[customer_id] += 1
+        payment_id = row_id("payment", customer=customer_id, received_on=day, seq=seq[customer_id])
+        for invoice in invoices:
+            if not remaining:
+                break
+            if invoice.gross_open <= 0 and specific is None:
+                continue
+            applied = min(remaining, invoice.gross_open) if remaining > 0 else remaining
+            ident = invoice.invoice_id
+            balance = invoice.gross_open - applied
+            remaining -= applied
+            allocations.append(row("payment_allocation", payment_id=payment_id, invoice_id=ident, amount=applied / 100))
+            if balance:
+                net = round_ratio(balance * invoice.net_original, invoice.gross_original)
+                world.open_invoices[ident] = replace(invoice, open_amount=net / 100, gross_open=balance)
+            else:
+                del world.open_invoices[ident]
+                assert world.invoice_index is not None
+                del world.invoice_index[customer_id][ident]
+                if not world.invoice_index[customer_id]:
+                    del world.invoice_index[customer_id]
+            status = "paid" if not balance else "overdue" if day > invoice.due_on else "partly_paid"
+            patches.append(("invoice", ident, {"status": status}))
+        if remaining:
+            raise ValueError(f"unallocated receipt for customer {customer_id} on {day}: {remaining} haléře")
+        out["payment"].append(
+            row(
+                "payment",
+                payment_id=payment_id,
+                customer_id=customer_id,
+                received_on=day,
+                amount=payment.amount / 100,
+                method=payment.method,
+            )
+        )
+        out["payment_allocation"].extend(allocations)
+        paid_customers.add(customer_id)
+    return paid_customers
+
+
+def dun_day(world: World, day: date, out: Tables, patches: list[Patch]) -> None:
+    for ident, level in world.scheduled_dunning.pop(day, ()):
+        invoice = world.open_invoices.get(ident)
+        if invoice is None:
+            continue
+        if level == 0:
+            patches.append(("invoice", ident, {"status": "overdue"}))
+        else:
+            out["dunning"].append(
+                row(
+                    "dunning",
+                    dunning_id=row_id("dunning", invoice_no=invoice.invoice_no, level=level),
+                    invoice_id=ident,
+                    level=level,
+                    sent_on=day,
+                )
+            )

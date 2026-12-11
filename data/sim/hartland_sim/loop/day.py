@@ -418,12 +418,20 @@ class Loop:
         return duty.employee_id
 
     def finance(self, day: date) -> None:
-        if self.delivery_terms is None or not self.output.writes(day):
+        costs = self.delivery_costs
+        if self.delivery_terms is None or costs is None or not self.output.writes(day):
             return
         today = self.today
         made, _ = finance.invoice_day(self.world, self.config, day, today.billing, today.drops, today.pending_lines)
+        for header in made["invoice"]:
+            finance.open_receivable(self.world, self.config, header)
+        patches: list[finance.Patch] = []
+        finance.pay_day(self.world, day, made, patches)
+        finance.dun_day(self.world, day, made, patches)
         for table, rows in made.items():
             self.output.append(day, table, rows)
+        for table, ident, values in patches:
+            costs.outcome(table, ident, values)
 
     def shops(self, day: date) -> None:
         """Step 8: G4 S4.2."""

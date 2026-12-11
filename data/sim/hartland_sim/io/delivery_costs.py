@@ -19,7 +19,7 @@ from hartland_sim.loop.pricing import milli
 SALES_LINES = "sales_order_line.csv"
 LINE_PARTIAL = "sales_order_line.delivery-partial"
 LINE_BACKUP = ".sales_order_line.before-delivery-costs"
-OUTCOME_TABLES = ("route", "route_stop", "shipment")
+OUTCOME_TABLES = ("route", "route_stop", "shipment", "invoice", "sales_order", "ap_invoice")
 BACKUPS = {SALES_LINES: LINE_BACKUP, **{f"{name}.csv": f".{name}.before-delivery" for name in OUTCOME_TABLES}}
 PARTIALS = {SALES_LINES: LINE_PARTIAL, **{f"{name}.csv": f".{name}.delivery-partial" for name in OUTCOME_TABLES}}
 
