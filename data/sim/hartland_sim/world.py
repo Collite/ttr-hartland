@@ -44,7 +44,7 @@ from hartland_sim import evaluation
 from hartland_sim.protocol import META_KEYS
 
 if TYPE_CHECKING:
-    from hartland_sim.loop.demand import Demand
+    from hartland_sim.loop.demand import BasketReady, Demand
     from hartland_sim.loop.pilot import Pilot
     from hartland_sim.loop.pos import Measure
     from hartland_sim.loop.prompts import Purchases
@@ -452,6 +452,10 @@ class World:
     occasional_pins: tuple[int, ...] = ()
     chronic_days: tuple[int, int] = (30, 60)
     occasional_late_share: float = 0.4
+    credit_series_month: date | None = None
+    credit_series_customer: int | None = None
+    credit_series_template: BasketReady | None = None
+    credit_series_placed: bool = False
     billing_lines: dict[int, BillingLine] = field(default_factory=dict)  # prices retained for picks and retries
     collective_billing: dict[tuple[date, int], dict[int, BillingLine]] = field(default_factory=dict)
     returned_lines: dict[int, None] = field(default_factory=dict)

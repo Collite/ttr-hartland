@@ -21,7 +21,7 @@ from hartland_sim.ids import row_id
 from hartland_sim.io.csv_writer import CsvWriter
 from hartland_sim.loop import orders
 from hartland_sim.loop.demand import BasketReady
-from hartland_sim.loop.orders import Desk, order, order_no, source
+from hartland_sim.loop.orders import Desk, credit_series, order, order_no, source
 from hartland_sim.loop.pricing import Refusal, Rules, condition, granter, price_order
 from hartland_sim.loop.warmup import Output
 from hartland_sim.rng import uniforms
@@ -225,6 +225,24 @@ def test_an_order_of_a_customer_with_an_invoice_overdue_is_held(world: World, de
     world.open_invoices = {1: OpenInvoice(1, store.customer_id, due - timedelta(days=14), due, 500.0)}
     head = _head(world, desk, _basket(world, store), 0.5)
     assert (head["status"], head["hold_reason"]) == ("held", "overdue")
+
+
+def test_credit_series_uses_real_receivable_exposure(world: World, desk: Desk) -> None:
+    store = _customers(world, "small_retail")[0]
+    template = _basket(world, store)
+    world.credit_series_month = DAY.replace(day=1)
+    world.credit_series_customer = store.customer_id
+    assert credit_series(world, desk, DAY, [template], ()) == ()
+    world.open_invoices = {1: OpenInvoice(1, store.customer_id, DAY - timedelta(days=14), DAY, 5000)}
+    added = credit_series(world, desk, DAY, [], ())
+    assert len(added) == 2
+    for number, basket in enumerate(added, start=1):
+        made = order(world, desk, basket, number, 0.99)
+        assert 55_000 < made.value <= 60_000
+        assert (made.status, made.hold_reason) == ("held", "credit_limit")
+    world.open_invoices.clear()
+    assert order(world, desk, added[0], 1, 0.99).status == "released"
+    assert credit_series(world, desk, DAY, [template], ()) == ()
 
 
 def test_an_order_needs_the_standard_list_of_its_day(world: World, desk: Desk) -> None:

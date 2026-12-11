@@ -239,6 +239,13 @@ def _behaviour(customer_id: int, config: WorldConfig) -> str:
 
 def setup_payments(world: World, config: WorldConfig, stories: StoriesConfig) -> None:
     world.payment_behaviour = {ident: _behaviour(ident, config) for ident in world.customers}
+    credit = stories.anomaly("A-14")
+    if credit.enabled:
+        world.credit_series_month = credit.parameters["month"]
+        pins = [c.customer_id for c in world.customers.values() if "crosses_credit_limit" in c.traits]
+        if pins:
+            (world.credit_series_customer,) = pins
+            world.payment_behaviour[pins[0]] = "punctual"
     anomaly = stories.anomaly("A-1")
     if not anomaly.enabled:
         return
