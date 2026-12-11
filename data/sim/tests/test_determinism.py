@@ -95,6 +95,45 @@ def test_closed_supply_rows_follow_their_day_or_receipt_parent(tmp_path: Path) -
     assert [name for name in expected if changed[name] != expected[name]] == ["goods_receipt_line"]
 
 
+def test_closed_finance_keeps_only_rows_posted_by_the_cutoff(tmp_path: Path) -> None:
+    short, long = tmp_path / "short", tmp_path / "long"
+    cutoff = date(2024, 3, 31)
+    first, later = "2024-03-31", "2024-04-01"
+    _write(short, "sales_order", ["sales_order_id", "ordered_on", "status"], [["1", first, "held"]])
+    _write(long, "sales_order", ["sales_order_id", "ordered_on", "status"], [["1", first, "released"]])
+    invoice = ["invoice_id", "issued_on", "net_amount", "status"]
+    _write(short, "invoice", invoice, [["1", first, "100.00", "open"]])
+    _write(long, "invoice", invoice, [["1", first, "100.00", "paid"], ["2", later, "50.00", "open"]])
+    ap = ["ap_invoice_id", "issued_on", "paid_on"]
+    _write(short, "ap_invoice", ap, [["1", first, ""]])
+    _write(long, "ap_invoice", ap, [["1", first, later], ["2", later, ""]])
+    regular = {
+        "invoice_line": (["invoice_id", "qty_cases"], ["1", "3"], ["2", "2"]),
+        "payment": (["payment_id", "received_on"], ["1", first], ["2", later]),
+        "payment_allocation": (["payment_id", "invoice_id"], ["1", "1"], ["2", "1"]),
+        "dunning": (["invoice_id", "sent_on"], ["1", first], ["1", later]),
+        "return": (["return_id", "returned_on"], ["1", first], ["2", later]),
+        "return_request_hdr": (["rr_request_number", "rr_requested_date"], ["1", first], ["2", later]),
+        "return_request_line": (["rl_request_number", "rl_quantity"], ["1", "6"], ["2", "12"]),
+    }
+    for table, (header, row, next_row) in regular.items():
+        _write(short, table, header, [row])
+        _write(long, table, header, [row, next_row])
+    assert closed(short, cutoff) == closed(long, cutoff)
+    _write(long, "invoice", invoice, [["1", first, "110.00", "paid"], ["2", later, "50.00", "open"]])
+    expected, changed = closed(short, cutoff), closed(long, cutoff)
+    assert {name for name in expected if expected[name] != changed[name]} == {"invoice"}
+
+
+def test_closed_finance_ignores_facts_first_posted_after_the_cutoff(tmp_path: Path) -> None:
+    short, long = tmp_path / "short", tmp_path / "long"
+    short.mkdir()
+    _write(long, "invoice", ["invoice_id", "issued_on"], [["1", "2024-04-01"]])
+    _write(long, "invoice_line", ["invoice_id", "qty_cases"], [["1", "3"]])
+    assert closed(short, date(2024, 3, 31)) == closed(long, date(2024, 3, 31)) == {}
+    assert set(closed(long, date(2024, 4, 1))) == {"invoice", "invoice_line"}
+
+
 def test_a_changed_closed_row_changes_its_table_s_hash(tmp_path: Path) -> None:
     day = date(2024, 2, 10)
     one = _run(tmp_path / "a", [["1", "2024-02-01"]])
