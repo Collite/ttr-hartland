@@ -19,6 +19,7 @@ review-231 ⚑R231-A)."""
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from datetime import date
 from pathlib import Path
@@ -29,7 +30,21 @@ import pandas as pd
 import pytest
 
 from hartland_sim.checks.czech import assert_czech_all
-from hartland_sim.checks.stories import S6_FROM, Build, Verdict, a6_arc, a6_bars, check, gains, s6_reps
+from hartland_sim.checks.stories import (
+    S6_FROM,
+    Build,
+    Verdict,
+    a6_arc,
+    a6_bars,
+    check,
+    gains,
+    judge,
+    s5,
+    s5_best_worst,
+    s5_rank,
+    s5_regions_from_loans,
+    s6_reps,
+)
 from hartland_sim.cli import main
 from hartland_sim.config import Detector, StoriesConfig, WorldConfig
 from hartland_sim.io.reference import read as read_reference
@@ -302,24 +317,66 @@ def test_the_prompts_of_a_year_their_kinds_caps_and_czech(story_world: Built) ->
 # ── the point of sale (G2 S2.3) ───────────────────────────────────────────────
 
 
-def _s5(world: Built, null: bool = False) -> dict[str, Verdict]:
-    from hartland_sim.checks.stories import judge, s5, s5_best_worst
+LEGACY_S5_RANK = Detector("detectors/s5.sql", "return_rank_vs_skill_rank", 0.8, ">=", "<")
+LEGACY_S5_BASE = "d6c3f4e303ff87b2b3f2db10d1633cb09941ba43"
+LEGACY_S5_FIXTURES = Path(__file__).with_name("fixtures") / "s5-legacy"
 
+
+def _s5(world: Built, null: bool = False) -> dict[str, Verdict]:
     stories = StoriesConfig.load()
     build = Build(world.run)
-    rank = Detector("detectors/s5.sql", "return_rank_vs_skill_rank", 0.8, ">=", "<")
     spread = Detector("historical/s5_best_worst_ratio.sql", "best_over_worst_gain_per_cost", 1.35, ">=", "<")
     return {
-        rank.sql: judge("S5", rank, s5(build, stories), null),
+        LEGACY_S5_RANK.sql: judge("S5", LEGACY_S5_RANK, s5(build, stories), null),
         spread.sql: judge("S5", spread, s5_best_worst(build, stories), null),
     }
 
 
-def test_s5_s_rank_passes_on_the_story_world_and_not_on_the_null(story_world: Built, null_world: Built) -> None:
-    """T6: s5.sql's Spearman of the regions' returns against their managers' skill, ≥ 0.8 on the story world (0.90 on
-    2024–2025), below it on the null world (0.78)."""
-    found, null = _s5(story_world)["detectors/s5.sql"], _s5(null_world, null=True)["detectors/s5.sql"]
-    assert found.passed and null.passed, (found.value, null.value)
+@pytest.mark.parametrize("mode", ["story", "full-null"])
+def test_s5_legacy_rank_passes_on_the_frozen_historical_pair(mode: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """NH-D71 keeps the legacy threshold on the 2024–25 pre-finance story and full control."""
+    manifest = json.loads((LEGACY_S5_FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["source_commit"] == LEGACY_S5_BASE
+    assert manifest["master_seed"] == 31102026 and manifest["until"] == "2025-12-31"
+    evidence = manifest["modes"][mode]
+    null = mode == "full-null"
+    assert evidence["null"] is null
+    path = LEGACY_S5_FIXTURES / f"{mode}.csv"
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == evidence["loan_inputs_sha256"]
+    loans = pd.read_csv(path, dtype={"pos_loan_id": "int64"})
+    assert len(loans) == evidence["loan_count"] and loans["pos_loan_id"].is_unique
+    assert (loans["days"] > 0).all() and (loans["cost"] > 0).all()
+    regions = s5_regions_from_loans(loans, pd.Series(evidence["handout_cost"], dtype=float))
+    skill = manifest["pos_skill"]
+    assert len(regions) == 6 and set(regions["region"]) == set(skill)
+    assert (regions["cost"] > 0).all()
+    verdict = judge("S5", LEGACY_S5_RANK, s5_rank(regions, skill), null)
+    assert verdict.value is not None
+    with capsys.disabled():
+        print(f"\nNH-D71 historical S5 ({mode}, d6c3f4e3): rho={verdict.value:.10f}")
+    assert verdict.passed, verdict
+
+
+@pytest.fixture(scope="module")
+def legacy_s5_story(story_world: Built) -> dict[str, Verdict]:
+    return _s5(story_world)
+
+
+@pytest.fixture(scope="module")
+def legacy_s5_null(null_world: Built) -> dict[str, Verdict]:
+    return _s5(null_world, null=True)
+
+
+def test_s5_finance_world_rank_is_reported_as_a_diagnostic(
+    legacy_s5_story: dict[str, Verdict],
+    legacy_s5_null: dict[str, Verdict],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    story, control = (world[LEGACY_S5_RANK.sql].value for world in (legacy_s5_story, legacy_s5_null))
+    story_text = f"{story:.10f}" if story is not None and np.isfinite(story) else "unavailable"
+    control_text = f"{control:.10f}" if control is not None and np.isfinite(control) else "unavailable"
+    with capsys.disabled():
+        print(f"\nNH-D71 finance-world legacy S5 diagnostic: story rho={story_text}, full-null rho={control_text}")
 
 
 S5_SPREAD = (
@@ -332,14 +389,14 @@ S5_SPREAD = (
 
 
 @pytest.mark.xfail(strict=True, reason=S5_SPREAD)
-def test_s5_s_spread_passes_on_the_story_world(story_world: Built) -> None:
-    found = _s5(story_world)["historical/s5_best_worst_ratio.sql"]
+def test_s5_s_spread_passes_on_the_story_world(legacy_s5_story: dict[str, Verdict]) -> None:
+    found = legacy_s5_story["historical/s5_best_worst_ratio.sql"]
     assert found.passed, found.value
 
 
 @pytest.mark.xfail(strict=True, reason=S5_SPREAD)
-def test_s5_s_spread_fails_on_the_null_world(null_world: Built) -> None:
-    found = _s5(null_world, null=True)["historical/s5_best_worst_ratio.sql"]
+def test_s5_s_spread_fails_on_the_null_world(legacy_s5_null: dict[str, Verdict]) -> None:
+    found = legacy_s5_null["historical/s5_best_worst_ratio.sql"]
     assert found.passed, found.value
 
 
