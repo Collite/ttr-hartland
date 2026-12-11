@@ -11,12 +11,12 @@ from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import is_working_day, next_working_day
 from hartland_sim.ids import row_id
 from hartland_sim.loop.events import StopOutcome
-from hartland_sim.loop.pricing import halere, milli, times
+from hartland_sim.loop.pricing import credit_check, halere, milli, times
 from hartland_sim.loop.routes import line_costs
 from hartland_sim.rng import rng, seed_of
 from hartland_sim.setup.customers import payment_days
 from hartland_sim.setup.rows import Row, Tables, row, tables
-from hartland_sim.world import BillingLine, OpenInvoice, ScheduledPayment, World
+from hartland_sim.world import BillingLine, HeldOrder, OpenInvoice, ScheduledPayment, World
 
 COLLECTIVE = {"big_retail", "gas_ka"}
 Patch = tuple[str, int, Row]
@@ -116,6 +116,9 @@ def invoice_day(
                 milli(r["qty_cases"]),
                 halere(r["invoice_price_case"]),
                 halere(r["vat_rate"]),
+                r["sku_id"],
+                order["order_no"],
+                r["line_no"],
             )
             for r in rows
         ]
@@ -137,9 +140,15 @@ def invoice_day(
         customer = world.customers[lines[0].customer_id]
         if customer.channel in COLLECTIVE:
             collective = world.collective_billing.setdefault((month, customer.customer_id), {})
+            accrued = world.collective_exposure.get(customer.customer_id, 0)
             for line in lines:
                 previous = collective.get(line.line_id)
-                collective[line.line_id] = replace(line, qty=line.qty + previous.qty) if previous else line
+                merged = replace(line, qty=line.qty + previous.qty) if previous else line
+                collective[line.line_id] = merged
+                accrued += times(merged.net_case, merged.qty) - (
+                    times(previous.net_case, previous.qty) if previous else 0
+                )
+            world.collective_exposure[customer.customer_id] = accrued
         elif customer.channel != "web":
             days = payment_days(customer, config)
             write_invoice(
@@ -161,8 +170,59 @@ def invoice_day(
                 customer = world.customers[customer_id]
                 days = payment_days(customer, config)
                 write_invoice(out, config, day, f"FV-K-{month:%Y%m}-{customer.code}", lines, days)
-    world.billing_lines = {ident: line for ident, line in world.billing_lines.items() if ident in pending}
+                world.collective_exposure.pop(customer_id, None)
+    consume_delivery(world, delivered, pending)
     return out, delivered
+
+
+def reserve_order(world: World, order: Row, lines: Sequence[Row]) -> None:
+    customer_id: int = order["customer_id"]
+    if world.customers[customer_id].channel == "web":
+        return
+    amounts = world.open_orders.setdefault(customer_id, {})
+    amounts.update(
+        {r["sales_order_line_id"]: times(halere(r["invoice_price_case"]), milli(r["qty_cases"])) for r in lines}
+    )
+
+
+def consume_delivery(world: World, delivered: Sequence[BillingLine], pending: Collection[int]) -> None:
+    for line in delivered:
+        held = world.billing_lines[line.line_id]
+        if line.qty > held.qty:
+            raise ValueError(f"deliveries exceed ordered cases for sales order line {line.line_id}")
+        left = replace(held, qty=held.qty - line.qty)
+        world.billing_lines[line.line_id] = left
+        if (exposure := world.open_orders.get(line.customer_id)) is not None and line.line_id in exposure:
+            exposure[line.line_id] = times(left.net_case, left.qty)
+    for ident in world.billing_lines.keys() - pending:
+        line = world.billing_lines.pop(ident)
+        exposure = world.open_orders.get(line.customer_id)
+        if exposure is not None:
+            exposure.pop(ident, None)
+            if not exposure:
+                del world.open_orders[line.customer_id]
+
+
+def release_held(world: World, config: WorldConfig, day: date, patches: list[Patch]) -> list[HeldOrder]:
+    released = []
+    for customer_id in tuple(world.held_orders):
+        held = world.held_orders[customer_id]
+        customer = world.customers[customer_id]
+        for ident, item in tuple(held.items()):
+            ordered_on: date = item.head["ordered_on"]
+            if (day - ordered_on).days >= 30:
+                status = "cancelled"
+            else:
+                status, _ = credit_check(world, config, customer, day, item.value)
+                if status == "held":
+                    continue
+                reserve_order(world, item.head, item.lines)
+                released.append(item)
+            patches.append(("sales_order", ident, {"status": status}))
+            del held[ident]
+        if not held:
+            del world.held_orders[customer_id]
+    return released
 
 
 def _behaviour(customer_id: int, config: WorldConfig) -> str:

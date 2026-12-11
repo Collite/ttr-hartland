@@ -813,7 +813,10 @@ def credit_check(
     if any(invoice.open_amount > 0 and (day - invoice.due_on).days > hold.overdue_days_over for invoice in owed):
         return "held", "overdue"
     limit = credit_limit(customer, config)
-    exposure = sum(max(invoice.open_amount, 0) for invoice in owed) + value
-    if hold.exposure_over_limit and limit is not None and exposure > limit:
+    uninvoiced = sum(world.open_orders.get(customer.customer_id, {}).values()) + world.collective_exposure.get(
+        customer.customer_id, 0
+    )
+    exposure = sum(max(halere(invoice.open_amount), 0) for invoice in owed) + uninvoiced + halere(value)
+    if hold.exposure_over_limit and limit is not None and exposure > halere(limit):
         return "held", "credit_limit"
     return "released", None

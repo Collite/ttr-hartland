@@ -15,7 +15,7 @@ from datetime import timedelta
 from functools import cached_property
 
 from hartland_sim.config import StoriesConfig, WorldConfig
-from hartland_sim.loop import demand, finance, pos, prompts
+from hartland_sim.loop import demand, finance, payables, pos, prompts
 from hartland_sim.rng import using_master_seed
 from hartland_sim.setup import customers, opening, policies, portfolio, promotions, reference
 from hartland_sim.setup import org as org_setup
@@ -66,6 +66,7 @@ def run(world: WorldConfig | None = None, stories: StoriesConfig | None = None, 
         policies.fleet(out, world)
         made = customers.build(out, world, stories, geography, org, market)
         state = World(world.history.warm_up_from - timedelta(days=1))
+        payables.setup_suppliers(state, out)
         state.actors = {actor.employee_id: actor for actor in org.actors.values()}
         state.duties = list(org.duties)
         state.customers = {customer.customer_id: customer for customer in made.customers}

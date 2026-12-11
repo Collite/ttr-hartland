@@ -49,6 +49,8 @@ if TYPE_CHECKING:
     from hartland_sim.loop.pos import Measure
     from hartland_sim.loop.prompts import Purchases
     from hartland_sim.loop.routes import DeliveryState
+    from hartland_sim.loop.supply import PickOrder
+    from hartland_sim.setup.rows import Row
 
 PROTOCOL = 5
 CHECKPOINT_FILE = "_sim_checkpoint.csv"
@@ -346,6 +348,17 @@ class BillingLine:
     qty: int  # thousandths of a case
     net_case: int  # haléře
     vat_rate: int  # basis points
+    sku_id: int = 0
+    order_no: str = ""
+    line_no: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class HeldOrder:
+    head: Row
+    lines: list[Row]
+    value: float
+    pick: PickOrder
 
 
 @dataclass
@@ -426,7 +439,9 @@ class World:
     inbound_monthly: dict[tuple[date, int, int], InboundCost] = field(default_factory=dict)
     budgets: dict[tuple[int, date], Budget] = field(default_factory=dict)  # (employee_id, the quarter's first day)
     # Filled by the loop's stages; their item types arrive with them.
-    open_orders: dict[int, object] = field(default_factory=dict)  # S1.4
+    open_orders: dict[int, dict[int, int]] = field(default_factory=dict)  # customer -> order line -> net haléře
+    held_orders: dict[int, dict[int, HeldOrder]] = field(default_factory=dict)  # customer -> orders, FIFO
+    collective_exposure: dict[int, int] = field(default_factory=dict)
     open_shipments: dict[int, object] = field(default_factory=dict)  # G3
     delivery: DeliveryState | None = None
     open_invoices: dict[int, OpenInvoice] = field(default_factory=dict)  # G4: by invoice_id
@@ -439,6 +454,11 @@ class World:
     occasional_late_share: float = 0.4
     billing_lines: dict[int, BillingLine] = field(default_factory=dict)  # prices retained for picks and retries
     collective_billing: dict[tuple[date, int], dict[int, BillingLine]] = field(default_factory=dict)
+    returned_lines: dict[int, None] = field(default_factory=dict)
+    factory_suppliers: dict[int, int] = field(default_factory=dict)
+    carrier_suppliers: dict[int, int] = field(default_factory=dict)
+    carrier_accruals: dict[int, int] = field(default_factory=dict)  # haléře this calendar month
+    supplier_payments_due: dict[date, list[int]] = field(default_factory=dict)
     tourplans: dict[int, Tourplan] = field(default_factory=dict)  # G2 S2.1: by tourplan_id, closed ones too
     tourplan_of: dict[str, int] = field(default_factory=dict)  # G2 S2.1: a store's (osm_id) open tourplan
     # G2 S2.3: the regions' PoS assets by pos_asset_id, every loan by pos_loan_id (returned ones too), each delivery
