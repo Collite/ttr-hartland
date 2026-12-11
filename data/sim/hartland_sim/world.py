@@ -326,6 +326,16 @@ class OpenInvoice:
     open_amount: float  # CZK without VAT, as the credit limits are
 
 
+@dataclass(frozen=True, slots=True)
+class BillingLine:
+    line_id: int
+    order_id: int
+    customer_id: int
+    qty: int  # thousandths of a case
+    net_case: int  # haléře
+    vat_rate: int  # basis points
+
+
 @dataclass
 class Asset:
     """A PoS asset of a region's pool (`pos_asset`, G2 S2.3, `loop.pos`): in stock, out on `loan`, or written off."""
@@ -408,6 +418,8 @@ class World:
     open_shipments: dict[int, object] = field(default_factory=dict)  # G3
     delivery: DeliveryState | None = None
     open_invoices: dict[int, OpenInvoice] = field(default_factory=dict)  # G4: by invoice_id
+    billing_lines: dict[int, BillingLine] = field(default_factory=dict)  # prices retained for picks and retries
+    collective_billing: dict[tuple[date, int], dict[int, BillingLine]] = field(default_factory=dict)
     tourplans: dict[int, Tourplan] = field(default_factory=dict)  # G2 S2.1: by tourplan_id, closed ones too
     tourplan_of: dict[str, int] = field(default_factory=dict)  # G2 S2.1: a store's (osm_id) open tourplan
     # G2 S2.3: the regions' PoS assets by pos_asset_id, every loan by pos_loan_id (returned ones too), each delivery

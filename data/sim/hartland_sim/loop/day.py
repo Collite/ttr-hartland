@@ -54,7 +54,18 @@ import numpy as np
 from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import month_end, quarter_end
 from hartland_sim.io.delivery_costs import DeliveryCosts
-from hartland_sim.loop import acquisition, delivery_finance, demand, dispatch, events, orders, pilot, routes, supply
+from hartland_sim.loop import (
+    acquisition,
+    delivery_finance,
+    demand,
+    dispatch,
+    events,
+    finance,
+    orders,
+    pilot,
+    routes,
+    supply,
+)
 from hartland_sim.loop.field import (
     Crew,
     calls,
@@ -145,6 +156,9 @@ class Today:
     picks: list[supply.PickOrder] = field(default_factory=list)
     picked_movements: list[Row] = field(default_factory=list)
     delivery_orders: dict[int, Row] = field(default_factory=dict)
+    billing: list[tuple[Row, list[Row]]] = field(default_factory=list)
+    drops: list[events.StopOutcome] = field(default_factory=list)
+    pending_lines: set[int] = field(default_factory=set)
 
 
 @dataclass
@@ -306,6 +320,7 @@ class Loop:
         )
         self.today.picks = done.picks
         self.today.delivery_orders = done.delivery_orders
+        self.today.billing = done.billing
         self.report.add(day, done)
 
     def supply(self, day: date) -> None:
@@ -342,6 +357,7 @@ class Loop:
             self.climate,
             lambda dc: self._dispatcher(terms.dc_codes[dc], day),
         )
+        self.today.drops = [stop for route in played.played for stop in route.stops]
         for table, rows in played.rows.items():
             self.output.append(day, table, rows)
         for table in ("delivery_event", "dispatch_case"):
@@ -358,6 +374,7 @@ class Loop:
             item.line_id for items in self.world.stock_backorders.values() for item in items if item.exported_order
         }
         done = routes.dispatch(day, state, terms, self.today.delivery_orders, self.today.picked_movements, retries)
+        self.today.pending_lines = done.pending_lines
         for table, rows in done.rows.items():
             self.output.append(day, table, rows)
         invoices = delivery_finance.warehouse_day(
@@ -401,7 +418,12 @@ class Loop:
         return duty.employee_id
 
     def finance(self, day: date) -> None:
-        """Step 7: G4 S4.1."""
+        if self.delivery_terms is None or not self.output.writes(day):
+            return
+        today = self.today
+        made, _ = finance.invoice_day(self.world, self.config, day, today.billing, today.drops, today.pending_lines)
+        for table, rows in made.items():
+            self.output.append(day, table, rows)
 
     def shops(self, day: date) -> None:
         """Step 8: G4 S4.2."""

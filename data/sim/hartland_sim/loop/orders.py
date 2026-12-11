@@ -325,6 +325,7 @@ class Day:
     held: Counter[str] = field(default_factory=Counter)  # the held orders by `hold_reason`
     picks: list[PickOrder] = field(default_factory=list)
     delivery_orders: dict[int, Row] = field(default_factory=dict)
+    billing: list[tuple[Row, list[Row]]] = field(default_factory=list)
 
 
 def step(
@@ -368,6 +369,7 @@ def step(
         if made.status == "released":
             done.picks.append(pick_order(world, desk, event, made, order_no(customer.code, day, n)))
             if deliver and made.head is not None:
+                done.billing.append((made.head, made.lines))
                 done.delivery_orders.update(
                     dict.fromkeys((line["sales_order_line_id"] for line in made.lines), made.head)
                 )

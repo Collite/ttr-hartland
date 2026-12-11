@@ -130,6 +130,12 @@ def test_write_all_goes_in_load_order(opening: Setup, tmp_path: Path) -> None:
     assert orders == sorted(orders) and set(names) == set(opening.tables)
 
 
+def test_setup_writers_have_opening_rows(opening: Setup) -> None:
+    pending = {"supplier", "menu_item", "gl_account"}
+    empty = {table.name for table in INVENTORY.tables if "setup" in table.writer and not opening.rows(table.name)}
+    assert empty == pending
+
+
 # ── the opening ──────────────────────────────────────────────────────────────
 
 
