@@ -333,6 +333,7 @@ class DeliveryDay:
     geocoded_cases: int = 0
     initial_routed: int = 0
     initial_routed_cases: int = 0
+    pending_lines: set[int] = field(default_factory=set)
 
 
 def _minute(clock: str | None) -> int | None:
@@ -442,4 +443,5 @@ def dispatch(
         cargo.line_id for road in result.road_routes for shipment in road.shipments for cargo in shipment.cargo
     )
     state.line_cost_cents = {line: cents for line, cents in state.line_cost_cents.items() if line in pending}
+    result.pending_lines = pending
     return result

@@ -44,11 +44,13 @@ from hartland_sim import evaluation
 from hartland_sim.protocol import META_KEYS
 
 if TYPE_CHECKING:
-    from hartland_sim.loop.demand import Demand
+    from hartland_sim.loop.demand import BasketReady, Demand
     from hartland_sim.loop.pilot import Pilot
     from hartland_sim.loop.pos import Measure
     from hartland_sim.loop.prompts import Purchases
     from hartland_sim.loop.routes import DeliveryState
+    from hartland_sim.loop.supply import PickOrder
+    from hartland_sim.setup.rows import Row
 
 PROTOCOL = 5
 CHECKPOINT_FILE = "_sim_checkpoint.csv"
@@ -324,6 +326,39 @@ class OpenInvoice:
     issued_on: date
     due_on: date
     open_amount: float  # CZK without VAT, as the credit limits are
+    gross_open: int = 0  # haléře, including VAT
+    gross_original: int = 0
+    net_original: int = 0
+    invoice_no: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduledPayment:
+    customer_id: int
+    amount: int  # haléře
+    method: str
+    invoice_id: int | None = None  # prepaid charge or refund; ordinary receipts allocate FIFO
+
+
+@dataclass(frozen=True, slots=True)
+class BillingLine:
+    line_id: int
+    order_id: int
+    customer_id: int
+    qty: int  # thousandths of a case
+    net_case: int  # haléře
+    vat_rate: int  # basis points
+    sku_id: int = 0
+    order_no: str = ""
+    line_no: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class HeldOrder:
+    head: Row
+    lines: list[Row]
+    value: float
+    pick: PickOrder
 
 
 @dataclass
@@ -404,10 +439,30 @@ class World:
     inbound_monthly: dict[tuple[date, int, int], InboundCost] = field(default_factory=dict)
     budgets: dict[tuple[int, date], Budget] = field(default_factory=dict)  # (employee_id, the quarter's first day)
     # Filled by the loop's stages; their item types arrive with them.
-    open_orders: dict[int, object] = field(default_factory=dict)  # S1.4
+    open_orders: dict[int, dict[int, int]] = field(default_factory=dict)  # customer -> order line -> net haléře
+    held_orders: dict[int, dict[int, HeldOrder]] = field(default_factory=dict)  # customer -> orders, FIFO
+    collective_exposure: dict[int, int] = field(default_factory=dict)
     open_shipments: dict[int, object] = field(default_factory=dict)  # G3
     delivery: DeliveryState | None = None
     open_invoices: dict[int, OpenInvoice] = field(default_factory=dict)  # G4: by invoice_id
+    invoice_index: dict[int, dict[int, None]] | None = None  # insertion order is oldest issue first
+    scheduled_payments: dict[date, list[ScheduledPayment]] = field(default_factory=dict)
+    scheduled_dunning: dict[date, list[tuple[int, int]]] = field(default_factory=dict)
+    payment_behaviour: dict[int, str] = field(default_factory=dict)
+    occasional_pins: tuple[int, ...] = ()
+    chronic_days: tuple[int, int] = (30, 60)
+    occasional_late_share: float = 0.4
+    credit_series_month: date | None = None
+    credit_series_customer: int | None = None
+    credit_series_template: BasketReady | None = None
+    credit_series_placed: bool = False
+    billing_lines: dict[int, BillingLine] = field(default_factory=dict)  # prices retained for picks and retries
+    collective_billing: dict[tuple[date, int], dict[int, BillingLine]] = field(default_factory=dict)
+    returned_lines: dict[int, None] = field(default_factory=dict)
+    factory_suppliers: dict[int, int] = field(default_factory=dict)
+    carrier_suppliers: dict[int, int] = field(default_factory=dict)
+    carrier_accruals: dict[int, int] = field(default_factory=dict)  # haléře this calendar month
+    supplier_payments_due: dict[date, list[int]] = field(default_factory=dict)
     tourplans: dict[int, Tourplan] = field(default_factory=dict)  # G2 S2.1: by tourplan_id, closed ones too
     tourplan_of: dict[str, int] = field(default_factory=dict)  # G2 S2.1: a store's (osm_id) open tourplan
     # G2 S2.3: the regions' PoS assets by pos_asset_id, every loan by pos_loan_id (returned ones too), each delivery
@@ -456,6 +511,11 @@ class World:
             if held.on(day):
                 return held
         return None
+
+    def customer_invoices(self, customer_id: int) -> list[OpenInvoice]:
+        if self.invoice_index is None:
+            return [invoice for invoice in self.open_invoices.values() if invoice.customer_id == customer_id]
+        return [self.open_invoices[ident] for ident in self.invoice_index.get(customer_id, ())]
 
     def add_agreement(self, agreement_id: int, agreement: Agreement) -> None:
         """The one way an agreement comes in: never over another (`ValueError`), and never removed after — it ends by

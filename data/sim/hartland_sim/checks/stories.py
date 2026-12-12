@@ -631,6 +631,11 @@ def s5_regions(build: Build) -> Frame:
 
 
 def _join_s5_regions(build: Build) -> Frame:
+    return s5_regions_from_loans(*s5_loan_inputs(build))
+
+
+def s5_loan_inputs(build: Build) -> tuple[Frame, pd.Series[float]]:
+    """The legacy detector's observed margin windows and regional handout cost, before computing returns."""
     day = build["sales_order"]["ordered_on"].max()
     first = pd.Timestamp(S5_FROM)
     regions = build["region"][["region_id", "code"]].rename(columns={"code": "region"})
@@ -651,17 +656,23 @@ def _join_s5_regions(build: Build) -> Frame:
     ]
     during = at[at["ordered_on"] >= at["lent_on"]].groupby("pos_loan_id")["customer_margin"].sum()
     before = at[at["ordered_on"] < at["lent_on"]].groupby("pos_loan_id")["customer_margin"].sum()
-    loans["gain"] = (
-        loans["pos_loan_id"].map(during).fillna(0.0).astype(float) / loans["days"]
-        - loans["pos_loan_id"].map(before).fillna(0.0).astype(float) / WEEK_DAYS
-    ) * loans["days"]
-    loans["cost"] = loans["cost"] * loans["days"] / S5_LIFE_DAYS
+    inputs = loans[["pos_loan_id", "region", "days", "cost"]].copy()
+    inputs["margin_during"] = inputs["pos_loan_id"].map(during).fillna(0.0).astype(float)
+    inputs["margin_before"] = inputs["pos_loan_id"].map(before).fillna(0.0).astype(float)
     visits = build["visit"][["visit_id", "store_id", "day"]]
     visits = visits[visits["day"].between(first, day)]
     places = build["store"][["store_id", "area_id"]].merge(build["area"][["area_id", "region_id"]], on="area_id")
     handed = build["pos_handout"][["visit_id", "cost"]].merge(visits, on="visit_id").merge(places, on="store_id")
     giveaways = handed.merge(regions, on="region_id").groupby("region")["cost"].sum()
-    out = loans.groupby("region", as_index=False)[["gain", "cost"]].sum()
+    return inputs, giveaways
+
+
+def s5_regions_from_loans(loans: Frame, giveaways: pd.Series[float]) -> Frame:
+    """Recompute regional gain and cost from legacy loan-window inputs."""
+    days = loans["days"]
+    gain = (loans["margin_during"] / days - loans["margin_before"] / WEEK_DAYS) * days
+    cost = loans["cost"] * days / S5_LIFE_DAYS
+    out = loans.assign(gain=gain, cost=cost).groupby("region", as_index=False)[["gain", "cost"]].sum()
     out["cost"] = out["cost"] + out["region"].map(giveaways).fillna(0.0)
     return out
 
@@ -669,9 +680,12 @@ def _join_s5_regions(build: Build) -> Frame:
 def s5(build: Build, stories: StoriesConfig) -> float:
     """s5.sql: Spearman's rho between the regions' returns, (gain − cost) ÷ cost, and their managers' `pos_skill`, on
     average ranks; NaN for fewer than two regions or no spread."""
-    skill = stories.story("S5").parameters["pos_skill"]
-    found = s5_regions(build)
-    found = found[found["region"].isin(list(skill)) & (found["cost"] != 0)]
+    return s5_rank(s5_regions(build), stories.story("S5").parameters["pos_skill"])
+
+
+def s5_rank(regions: Frame, skill: Mapping[str, float]) -> float:
+    """Rank the legacy returns against the fixed regional skill ordering."""
+    found = regions[regions["region"].isin(list(skill)) & (regions["cost"] != 0)]
     if len(found) < 2:
         return math.nan
     returns = ((found["gain"] - found["cost"]) / found["cost"]).rank(method="average")
