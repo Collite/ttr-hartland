@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from itertools import chain
 from math import ceil
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -16,7 +17,7 @@ from hartland_sim.config import Shops, StoriesConfig, TillHours, WorldConfig
 from hartland_sim.ids import row_id
 from hartland_sim.io.reference import read
 from hartland_sim.loop.demand import CHANNELS, BasketReady, Demand, Seasons
-from hartland_sim.loop.pricing import halere, list_in_force
+from hartland_sim.loop.pricing import halere, list_in_force, milli
 from hartland_sim.rng import rng
 from hartland_sim.setup.portfolio import Sku
 from hartland_sim.setup.rows import Row, Tables, row, tables
@@ -305,6 +306,29 @@ def replenish_if_low(
     return BasketReady(day + timedelta(days=1), till.customer, till.point, CHANNEL, tuple(lines))
 
 
+def _incoming_cases(world: World) -> Counter[int]:
+    """Live shop cargo and stock retries by line ID, in thousandths of a case."""
+    incoming: Counter[int] = Counter()
+    if not world.shop_pending:
+        return incoming
+    for batch in world.stock_backorders.values():
+        for retry in batch:
+            if retry.exported_order and retry.line_id in world.shop_pending:
+                incoming[retry.line_id] += milli(retry.cases)
+    delivery = world.delivery
+    if delivery is not None:
+        # A shipment leaves the waiting queue when it gets a route. Any active stock retry covers unpicked cases.
+        waiting = chain.from_iterable(delivery.shipments.values())
+        routed = (
+            shipment for routes in delivery.road_routes.values() for route in routes for shipment in route.shipments
+        )
+        for shipment in chain(waiting, routed):
+            for cargo in shipment.cargo:
+                if cargo.line_id in world.shop_pending:
+                    incoming[cargo.line_id] += milli(cargo.cases)
+    return incoming
+
+
 def step(
     world: World,
     terms: ShopTerms,
@@ -329,14 +353,15 @@ def step(
     for order, lines in issued:
         if order["channel"] == CHANNEL:
             world.shop_pending.update(dict.fromkeys(line["sales_order_line_id"] for line in lines))
+    incoming = _incoming_cases(world)
     pending: dict[int, Counter[int]] = {till.customer: Counter() for till in terms.tills}
     for ident in tuple(world.shop_pending):
         open_line = world.billing_lines.get(ident)
-        if open_line is None:
+        if open_line is None or not incoming[ident]:
             del world.shop_pending[ident]
             continue
         sku = skus[open_line.sku_id]
-        pending[open_line.customer_id][open_line.sku_id] += open_line.qty * sku.units_per_case * sku.unit_grams
+        pending[open_line.customer_id][open_line.sku_id] += incoming[ident] * sku.units_per_case * sku.unit_grams
     standard = list_in_force(world, "small_retail", day).prices
     prices = {
         ident: halere(standard[ident].piece * (1 + sku.vat_rate / 100))
