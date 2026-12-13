@@ -15,6 +15,7 @@ checkpoint: a restored `World` pickles equal, not byte-identical (⚑R201-B, `wo
   - the shipments, routes, stops, incidents and their cases through `day`, and closed monthly DC invoices.
   - the finance facts posted through `day`: invoices (with their lines), payments (with their allocations),
     dunning, returns (with their requests and request lines) and supplier invoices.
+  - shop receipts through the local trading day, with the lines of those receipts.
   A later day can update shipment outcomes, line delivery costs, order and invoice statuses and supplier payment
   dates. These fields are excluded here and compared in full exports ending on the same day.
   The tables a build's end renders (the state tables, the promotions' status) and its own files (`_sim_meta`,
@@ -35,7 +36,7 @@ from hartland_sim.dates import add_months, month_end
 from hartland_sim.setup.opening import OWN, RENDERED
 
 Keep = Callable[[dict[str, str]], bool]
-FINANCE_FACTS = {
+POSTED_FACTS = {
     "invoice",
     "invoice_line",
     "payment",
@@ -45,6 +46,8 @@ FINANCE_FACTS = {
     "return_request_hdr",
     "return_request_line",
     "ap_invoice",
+    "shop_receipt",
+    "shop_receipt_line",
 }
 
 
@@ -113,6 +116,7 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         "return": lambda row: row["returned_on"] <= last,
         "return_request_hdr": lambda row: row["rr_requested_date"] <= last,
         "ap_invoice": lambda row: row["issued_on"] <= last,
+        "shop_receipt": lambda row: row["at"][:10] <= last,
     }
     keys = {
         "sales_order": "sales_order_id",
@@ -124,6 +128,7 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         "invoice": "invoice_id",
         "payment": "payment_id",
         "return_request_hdr": "rr_request_number",
+        "shop_receipt": "shop_receipt_id",
     }
     mutable_by_table = {
         "shipment": ("status", "delivered_at", "otif"),
@@ -157,6 +162,7 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         "invoice_line": ("invoice", "invoice_id", None),
         "payment_allocation": ("payment", "payment_id", None),
         "return_request_line": ("return_request_hdr", "rl_request_number", None),
+        "shop_receipt_line": ("shop_receipt", "shop_receipt_id", None),
     }
     for name, (parent, column, key) in children.items():
         path = run / f"{name}.csv"
@@ -173,7 +179,7 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         name = path.stem
         if name not in out and name not in RENDERED and path.name not in OWN:
             out[name] = _digest(path)[0]
-    # A finance fact file may first appear after the cutoff.
-    for name in empty & FINANCE_FACTS:
+    # A posted fact file may first appear after the cutoff.
+    for name in empty & POSTED_FACTS:
         del out[name]
     return dict(sorted(out.items()))
