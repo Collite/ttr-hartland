@@ -54,7 +54,21 @@ import numpy as np
 from hartland_sim.config import StoriesConfig, WorldConfig
 from hartland_sim.dates import month_end, quarter_end
 from hartland_sim.io.delivery_costs import DeliveryCosts
-from hartland_sim.loop import acquisition, delivery_finance, demand, dispatch, events, orders, pilot, routes, supply
+from hartland_sim.loop import (
+    acquisition,
+    delivery_finance,
+    demand,
+    dispatch,
+    events,
+    finance,
+    finance_returns,
+    orders,
+    payables,
+    pilot,
+    routes,
+    supply,
+)
+from hartland_sim.loop.events import StopOutcome
 from hartland_sim.loop.field import (
     Crew,
     calls,
@@ -80,7 +94,7 @@ from hartland_sim.period import month_end as month_end_hook
 from hartland_sim.period import quarter_end as quarter_end_hook
 from hartland_sim.period import year_end as year_end_hook
 from hartland_sim.setup.portfolio import Sku
-from hartland_sim.setup.rows import Row
+from hartland_sim.setup.rows import Row, Tables, tables
 from hartland_sim.world import Checkpoint, World
 
 STEPS = (
@@ -145,6 +159,12 @@ class Today:
     picks: list[supply.PickOrder] = field(default_factory=list)
     picked_movements: list[Row] = field(default_factory=list)
     delivery_orders: dict[int, Row] = field(default_factory=dict)
+    billing: list[tuple[Row, list[Row]]] = field(default_factory=list)
+    drops: list[StopOutcome] = field(default_factory=list)
+    pending_lines: set[int] = field(default_factory=set)
+    receipts: Tables = field(default_factory=tables)
+    freight_cases: dict[int, int] = field(default_factory=dict)
+    carrier_charges: dict[int, tuple[int, int]] = field(default_factory=dict)
 
 
 @dataclass
@@ -170,6 +190,8 @@ class Loop:
     delivery_terms: routes.DeliveryTerms | None = None
     delivery_costs: DeliveryCosts | None = None
     delivery_events: events.EventPolicy | None = None
+    sku_units: dict[int, int] = field(default_factory=dict)
+    sku_vats: dict[int, int] = field(default_factory=dict)
 
     @classmethod
     def of(
@@ -210,6 +232,8 @@ class Loop:
             delivery_terms=delivery_terms,
             delivery_costs=delivery_costs,
             delivery_events=events.EventPolicy.of(config.delivery, stories, delivery_terms) if delivery_terms else None,
+            sku_units={sku.sku_id: sku.units_per_case for sku in skus},
+            sku_vats={sku.sku_id: round(sku.vat_rate * 100) for sku in skus},
         )
 
     def run(self, day: date) -> None:
@@ -306,6 +330,10 @@ class Loop:
         )
         self.today.picks = done.picks
         self.today.delivery_orders = done.delivery_orders
+        self.today.billing = done.billing
+        if self.delivery_costs is not None:
+            for table, ident, values in done.order_patches:
+                self.delivery_costs.outcome(table, ident, values)
         self.report.add(day, done)
 
     def supply(self, day: date) -> None:
@@ -317,7 +345,9 @@ class Loop:
         self.today.picked_movements = picked.movements
         output.append(day, "stock_movement", picked.movements)
         supply.reorder_if_monday(world, self.replenishment, day, write=written)
-        for table, rows in supply.receive_due(world, self.inbound, day, write=written).items():
+        today = self.today
+        today.receipts = supply.receive_due(world, self.inbound, day, write=written, freight_cases=today.freight_cases)
+        for table, rows in today.receipts.items():
             output.append(day, table, rows)
         if written:
             output.append(day, "stock_day", supply.roll_stock_day(world, self.replenishment, day))
@@ -342,6 +372,8 @@ class Loop:
             self.climate,
             lambda dc: self._dispatcher(terms.dc_codes[dc], day),
         )
+        self.today.drops = [stop for route in played.played for stop in route.stops]
+        self.today.carrier_charges = played.payable
         for table, rows in played.rows.items():
             self.output.append(day, table, rows)
         for table in ("delivery_event", "dispatch_case"):
@@ -358,6 +390,7 @@ class Loop:
             item.line_id for items in self.world.stock_backorders.values() for item in items if item.exported_order
         }
         done = routes.dispatch(day, state, terms, self.today.delivery_orders, self.today.picked_movements, retries)
+        self.today.pending_lines = done.pending_lines
         for table, rows in done.rows.items():
             self.output.append(day, table, rows)
         invoices = delivery_finance.warehouse_day(
@@ -401,7 +434,34 @@ class Loop:
         return duty.employee_id
 
     def finance(self, day: date) -> None:
-        """Step 7: G4 S4.1."""
+        costs = self.delivery_costs
+        if self.delivery_terms is None or costs is None or not self.output.writes(day):
+            return
+        today = self.today
+        made, delivered = finance.invoice_day(
+            self.world, self.config, day, today.billing, today.drops, today.pending_lines
+        )
+        for header in made["invoice"]:
+            finance.open_receivable(self.world, self.config, header)
+        patches: list[finance.Patch] = []
+        finance.pay_day(self.world, day, made, patches)
+        finance.dun_day(self.world, day, made, patches)
+        finance_returns.returns_day(self.world, self.config, day, delivered, today.pending_lines, self.sku_units, made)
+        payables.ap_day(
+            self.world,
+            self.config,
+            day,
+            today.receipts,
+            today.freight_cases,
+            today.carrier_charges,
+            self.sku_vats,
+            made,
+            patches,
+        )
+        for table, rows in made.items():
+            self.output.append(day, table, rows)
+        for table, ident, values in patches:
+            costs.outcome(table, ident, values)
 
     def shops(self, day: date) -> None:
         """Step 8: G4 S4.2."""

@@ -13,8 +13,10 @@ checkpoint: a restored `World` pickles equal, not byte-identical (⚑R201-B, `wo
     E the months the roll plans), and supply plan rows issued on the preceding month-end;
   - the stock snapshots, movements, inbound trips and goods receipts (with their lines) through `day`;
   - the shipments, routes, stops, incidents and their cases through `day`, and closed monthly DC invoices.
-    Shipment outcomes can change when a carried shipment plays on a later day. These outcomes and the mutable
-    line delivery cost are excluded here and compared in the full straight-build versus prolong check.
+  - the finance facts posted through `day`: invoices (with their lines), payments (with their allocations),
+    dunning, returns (with their requests and request lines) and supplier invoices.
+  A later day can update shipment outcomes, line delivery costs, order and invoice statuses and supplier payment
+  dates. These fields are excluded here and compared in full exports ending on the same day.
   The tables a build's end renders (the state tables, the promotions' status) and its own files (`_sim_meta`,
   `_sim_checkpoint`) are not closed documents. Each table's rows count as a sorted list of their text, so the order
   they were appended in does not.
@@ -33,6 +35,17 @@ from hartland_sim.dates import add_months, month_end
 from hartland_sim.setup.opening import OWN, RENDERED
 
 Keep = Callable[[dict[str, str]], bool]
+FINANCE_FACTS = {
+    "invoice",
+    "invoice_line",
+    "payment",
+    "payment_allocation",
+    "dunning",
+    "return",
+    "return_request_hdr",
+    "return_request_line",
+    "ap_invoice",
+}
 
 
 def hashes(run: Path) -> dict[str, str]:
@@ -42,9 +55,9 @@ def hashes(run: Path) -> dict[str, str]:
 
 def _digest(
     path: Path, keep: Keep | None = None, column: str | None = None, *, mutable: tuple[str, ...] = ()
-) -> tuple[str, set[str]]:
+) -> tuple[str, set[str], bool]:
     """The sha256 of `path`'s rows that `keep` keeps (module docstring), and their values of `column` — the ids the
-    children's rows are kept by, collected in the same pass (none without a `column`)."""
+    children's rows are kept by (none without a `column`), and whether any rows were kept."""
     with path.open(encoding="utf-8", newline="") as source:
         reader = csv.reader(source)
         header = next(reader, [])
@@ -56,7 +69,7 @@ def _digest(
     for row in sorted(rows):
         out.update("\x1f".join(row).encode() + b"\n")
     at = header.index(column) if column is not None else None
-    return out.hexdigest(), {row[at] for row in rows} if at is not None else set()
+    return out.hexdigest(), {row[at] for row in rows} if at is not None else set(), bool(rows)
 
 
 def _within(column: str, parents: set[str]) -> Keep:
@@ -94,6 +107,12 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         "shipment": lambda row: row["planned_day"] <= last,
         "route": lambda row: row["day"] <= last,
         "dc_invoice": lambda row: month_end(date.fromisoformat(row["month"])) <= day,
+        "invoice": lambda row: row["issued_on"] <= last,
+        "payment": lambda row: row["received_on"] <= last,
+        "dunning": lambda row: row["sent_on"] <= last,
+        "return": lambda row: row["returned_on"] <= last,
+        "return_request_hdr": lambda row: row["rr_requested_date"] <= last,
+        "ap_invoice": lambda row: row["issued_on"] <= last,
     }
     keys = {
         "sales_order": "sales_order_id",
@@ -102,14 +121,27 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         "visit": "visit_id",
         "standard_price_list": "standard_price_list_id",
         "channel_price_list": "channel_price_list_id",
+        "invoice": "invoice_id",
+        "payment": "payment_id",
+        "return_request_hdr": "rr_request_number",
+    }
+    mutable_by_table = {
+        "shipment": ("status", "delivered_at", "otif"),
+        "sales_order": ("status",),
+        "invoice": ("status",),
+        "ap_invoice": ("paid_on",),
     }
     out = {}
+    empty = set()
     ids: dict[str, set[str]] = {}
     for name, keep in by_date.items():
         path = run / f"{name}.csv"
         if path.is_file():
-            mutable = ("status", "delivered_at", "otif") if name == "shipment" else ()
-            out[name], ids[name] = _digest(path, keep, keys.get(name), mutable=mutable)
+            out[name], ids[name], populated = _digest(
+                path, keep, keys.get(name), mutable=mutable_by_table.get(name, ())
+            )
+            if not populated:
+                empty.add(name)
     children = {  # a child's rows by its parent's kept ids, and its own ids when a grandchild needs them
         "sales_order_line": ("sales_order", "sales_order_id", "sales_order_line_id"),
         "goods_receipt_line": ("goods_receipt", "goods_receipt_id", None),
@@ -122,18 +154,26 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
         "visit_observation": ("visit", "visit_id", None),
         "competitor_sighting": ("visit", "visit_id", None),
         "pos_handout": ("visit", "visit_id", None),
+        "invoice_line": ("invoice", "invoice_id", None),
+        "payment_allocation": ("payment", "payment_id", None),
+        "return_request_line": ("return_request_hdr", "rl_request_number", None),
     }
     for name, (parent, column, key) in children.items():
         path = run / f"{name}.csv"
         if path.is_file() and (parent in by_date or parent in ids):  # discounts without the lines' file: whole, below
-            out[name], ids[name] = _digest(
+            out[name], ids[name], populated = _digest(
                 path,
                 _within(column, ids.get(parent, set())),
                 key,
                 mutable=("delivery_cost_case",) if name == "sales_order_line" else (),
             )
+            if not populated:
+                empty.add(name)
     for path in sorted(run.glob("*.csv")):
         name = path.stem
         if name not in out and name not in RENDERED and path.name not in OWN:
             out[name] = _digest(path)[0]
+    # A finance fact file may first appear after the cutoff.
+    for name in empty & FINANCE_FACTS:
+        del out[name]
     return dict(sorted(out.items()))

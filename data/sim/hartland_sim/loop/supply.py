@@ -370,7 +370,9 @@ def _arriving_cases(cases: int, part: int) -> int:
     return cases
 
 
-def receive_due(world: World, terms: Inbound, day: date, *, write: bool = True) -> Tables:
+def receive_due(
+    world: World, terms: Inbound, day: date, *, write: bool = True, freight_cases: dict[int, int] | None = None
+) -> Tables:
     arrivals = world.pending_inbound.pop(day, [])
     output = tables()
     trip_cases: defaultdict[tuple[str, int], int] = defaultdict(int)
@@ -393,6 +395,8 @@ def receive_due(world: World, terms: Inbound, day: date, *, write: bool = True) 
         if written and key not in trip_ids:
             factory = terms.factory_ids[supplier]
             trip_id = trip_ids[key] = row_id("inbound_transport", from_site=factory, to_site=dc, day=day)
+            if freight_cases is not None:
+                freight_cases[trip_id] = total
             output["inbound_transport"].append(
                 row(
                     "inbound_transport",

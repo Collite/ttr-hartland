@@ -536,9 +536,13 @@ def credit_limit(customer: Customer, world: WorldConfig) -> float | None:
     return {str(channel): limit for channel, limit in world.policies.credit_limit.items()}.get(terms(customer))
 
 
+def payment_days(customer: Customer, world: WorldConfig) -> int:
+    days = {str(channel): days for channel, days in world.finance.payment_terms_days.items()}
+    return days[terms(customer)]
+
+
 def customer_row(customer: Customer, world: WorldConfig) -> Row:
     """The `customer` row of `customer`: its terms and credit limit by channel (`world.yaml`)."""
-    days = {str(channel): days for channel, days in world.finance.payment_terms_days.items()}
     return row(
         "customer",
         customer_id=customer.customer_id,
@@ -551,7 +555,7 @@ def customer_row(customer: Customer, world: WorldConfig) -> Row:
         okres_id=row_id("okres", code=customer.okres) if customer.okres else None,
         legal_form="s.r.o." if customer.name.endswith(" s.r.o.") else None,
         vat_id=None,
-        payment_terms_days=days[terms(customer)],
+        payment_terms_days=payment_days(customer, world),
         credit_limit=credit_limit(customer, world),
         price_list_channel=customer.channel,
         since=customer.since,

@@ -39,17 +39,17 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any, get_args
 
 import numpy as np
 
 from hartland_sim.config import Channel, WorldConfig
-from hartland_sim.dates import next_working_day, quarter_end, quarter_start
+from hartland_sim.dates import month_end, next_working_day, quarter_end, quarter_start
 from hartland_sim.ids import SEPARATOR, business_id, row_id
 from hartland_sim.io.reference import Row
-from hartland_sim.loop import pilot
+from hartland_sim.loop import finance, pilot
 from hartland_sim.loop.demand import BasketReady
 from hartland_sim.loop.pricing import (
     KAM_CHANNELS,
@@ -62,6 +62,8 @@ from hartland_sim.loop.pricing import (
     discount_row,
     grant,
     granter,
+    halere,
+    list_in_force,
     order_value,
     price_order,
     running,
@@ -70,9 +72,9 @@ from hartland_sim.loop.prompts import Watch, bought
 from hartland_sim.loop.supply import PickLine, PickOrder, inbound_cost_case
 from hartland_sim.loop.warmup import Output
 from hartland_sim.rng import uniforms
-from hartland_sim.setup.customers import terms
+from hartland_sim.setup.customers import credit_limit, terms
 from hartland_sim.setup.rows import row
-from hartland_sim.world import Agreement, Bought, Customer, Promotion, World
+from hartland_sim.world import Agreement, Bought, Customer, HeldOrder, Promotion, World
 
 ORDER_NO = "{day:%Y%m%d}-{code}-{n}"
 TAKEN = ("visit", "phone")  # the sources a person takes: the customer's rep or KAM
@@ -325,6 +327,59 @@ class Day:
     held: Counter[str] = field(default_factory=Counter)  # the held orders by `hold_reason`
     picks: list[PickOrder] = field(default_factory=list)
     delivery_orders: dict[int, Row] = field(default_factory=dict)
+    billing: list[tuple[Row, list[Row]]] = field(default_factory=list)
+    order_patches: list[finance.Patch] = field(default_factory=list)
+
+    def dispatch(self, head: Row, lines: list[Row]) -> None:
+        self.billing.append((head, lines))
+        self.delivery_orders.update(dict.fromkeys((line["sales_order_line_id"] for line in lines), head))
+
+
+def credit_series(
+    world: World, desk: Desk, day: date, events: Sequence[BasketReady], promotions: Sequence[tuple[int, Promotion]]
+) -> tuple[BasketReady, ...]:
+    """A-14 adds two replenishment orders backed by a real, still-open receivable for the pinned customer."""
+    ident = world.credit_series_customer
+    month = world.credit_series_month
+    if ident is None or month is None or world.credit_series_placed or day > month_end(month):
+        return ()
+    for event in events:
+        if event.customer_id == ident and event.lines:
+            world.credit_series_template = event
+    template = world.credit_series_template
+    customer = world.customers[ident]
+    if day < month or template is None or not customer.active_on(day):
+        return ()
+    invoices = world.customer_invoices(ident)
+    if any((day - invoice.due_on).days > desk.config.finance.hold.overdue_days_over for invoice in invoices):
+        return ()
+    open_net = sum(max(halere(invoice.open_amount), 0) for invoice in invoices)
+    limit = credit_limit(customer, desk.config)
+    if not open_net or limit is None:
+        return ()
+    cap = halere(limit)
+    prices = list_in_force(world, template.channel, day).prices
+    for sku, old_cases, old_pieces in template.lines:
+        listed = prices.get(sku)
+        if listed is None or not listed.case or not old_cases:
+            continue
+        pieces = old_pieces / old_cases
+        # Find a whole-case basket that fits its limit by itself and exceeds it while the old invoice is open.
+        lower, upper = 1, max(1, int(2 * limit / listed.case) + 1)
+        while lower < upper:
+            cases = (lower + upper) // 2
+            candidate = replace(template, day=day, lines=((sku, cases, cases * pieces),), visit=None)
+            value = halere(order_value(price_order(world, desk.rules, candidate, promotions)))
+            if value + open_net > cap:
+                upper = cases
+            else:
+                lower = cases + 1
+        planned = replace(template, day=day, lines=((sku, lower, lower * pieces),), visit=None)
+        value = halere(order_value(price_order(world, desk.rules, planned, promotions)))
+        if 0 < value <= cap < value + open_net:
+            world.credit_series_placed = True
+            return planned, planned
+    return ()
 
 
 def step(
@@ -333,6 +388,13 @@ def step(
     """The day's asks, then its baskets' orders (module docstring), the rows written through `output`."""
     done = Day()
     write = output.writes(day)
+    if deliver and write:
+        for released in finance.release_held(world, desk.config, day, done.order_patches):
+            retry = released.pick.retry_on
+            if retry is not None:
+                retry = day + (retry - released.head["ordered_on"])
+            done.picks.append(replace(released.pick, retry_on=retry))
+            done.dispatch(released.head, released.lines)
     agreements = []
     for answer in asks(world, desk, day):
         if isinstance(answer, Refusal):
@@ -342,6 +404,11 @@ def step(
             if write:
                 agreements.append(agreement_row(row_id("price_agreement", code=answer.code), answer))
     output.append(day, "price_agreement", agreements)
+    today = running(world, day)
+    if deliver and write:
+        added = credit_series(world, desk, day, events, today)
+        if added:
+            events = (*events, *added)
     numbers: Counter[int] = Counter()
     counts = []
     for event in events:
@@ -352,7 +419,6 @@ def step(
         codes = [world.customers[event.customer_id].code for event in events]
         ids = np.array([business_id("sales_order", order_no(c, day, n)) for c, n in zip(codes, counts, strict=True)])
         draws = uniforms("order", "source", ids=ids).tolist()
-    today = running(world, day)
     heads, lines, discounts = [], [], []
     for event, n, draw in zip(events, counts, draws, strict=True):
         made = order(world, desk, event, n, draw, write, today)
@@ -368,11 +434,15 @@ def step(
         if made.status == "released":
             done.picks.append(pick_order(world, desk, event, made, order_no(customer.code, day, n)))
             if deliver and made.head is not None:
-                done.delivery_orders.update(
-                    dict.fromkeys((line["sales_order_line_id"] for line in made.lines), made.head)
-                )
+                finance.reserve_order(world, made.head, made.lines)
+                done.dispatch(made.head, made.lines)
         if made.status == "held" and made.hold_reason:
             done.held[made.hold_reason] += 1
+            if deliver and made.head is not None:
+                pick = pick_order(world, desk, event, made, made.head["order_no"])
+                world.held_orders.setdefault(customer.customer_id, {})[made.head["sales_order_id"]] = HeldOrder(
+                    made.head, made.lines, made.value, pick
+                )
     done.orders = len(events)
     output.append(day, "sales_order", heads)
     output.append(day, "sales_order_line", lines)
