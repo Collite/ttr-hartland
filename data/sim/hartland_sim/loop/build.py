@@ -67,6 +67,7 @@ from hartland_sim.evaluation import admit
 from hartland_sim.io.csv_writer import CsvWriter
 from hartland_sim.io.delivery_costs import BACKUPS, PARTIALS, DeliveryCosts
 from hartland_sim.loop import pilot as pilots
+from hartland_sim.loop import shops
 from hartland_sim.loop.day import Loop, Report
 from hartland_sim.loop.routes import DeliveryTerms
 from hartland_sim.loop.warmup import Output
@@ -162,6 +163,8 @@ def build(
     timings["end"] = time.perf_counter() - mark
     timings["total"] = time.perf_counter() - started
     _report(run, meta, loop.report, timings, null, until)
+    if loop.shop_terms is not None:
+        shops.report(run, loop.world, loop.shop_terms, loop.shop_seconds)
     return Built(run, meta, loop.report, timings)
 
 
@@ -235,6 +238,8 @@ def prolong(run: Path, until: date, world: WorldConfig | None = None, stories: S
     timings["end"] = time.perf_counter() - mark
     timings["total"] = time.perf_counter() - started
     _report(run, meta, loop.report, timings, null, until, prolonged=True, recovered=recovered)
+    if loop.shop_terms is not None:
+        shops.report(run, loop.world, loop.shop_terms, loop.shop_seconds)
     return Built(run, meta, loop.report, timings, recovered)
 
 

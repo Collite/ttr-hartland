@@ -28,6 +28,8 @@ def returns_day(
 ) -> None:
     by_line: dict[int, BillingLine] = {}
     for line in delivered:
+        if config.shops is not None and world.customers[line.customer_id].channel == "own_shops":
+            continue  # Internal transfers don't generate consumer credit notes or external refunds.
         prior = by_line.get(line.line_id)
         by_line[line.line_id] = replace(line, qty=line.qty + prior.qty) if prior else line
     for ident, line in by_line.items():

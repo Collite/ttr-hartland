@@ -58,6 +58,7 @@ def write_invoice(
     order_id: int | None = None,
     shipment_id: int | None = None,
     credit_reason: str | None = None,
+    intercompany: bool = False,
 ) -> Row:
     invoice_id = row_id("invoice", invoice_no=number)
     net = [times(line.net_case, line.qty) for line in lines]
@@ -66,7 +67,7 @@ def write_invoice(
         "invoice",
         invoice_id=invoice_id,
         invoice_no=number,
-        kind="credit_note" if credit_reason else "invoice",
+        kind="intercompany" if intercompany else "credit_note" if credit_reason else "invoice",
         customer_id=lines[0].customer_id,
         legal_entity_id=row_id("legal_entity", code=config.company.center),
         issued_on=day,
@@ -76,7 +77,7 @@ def write_invoice(
         gross_amount=(sum(net) + sum(vat)) / 100,
         shipment_id=shipment_id,
         sales_order_id=order_id,
-        status="open",
+        status="paid" if intercompany else "open",
     )
     out["invoice"].append(header)
     for line, amount, tax in zip(lines, net, vat, strict=True):
@@ -160,6 +161,7 @@ def invoice_day(
                 days,
                 order_id=shipment.sales_order_id,
                 shipment_id=shipment.shipment_id,
+                intercompany=config.shops is not None and customer.channel == "own_shops",
             )
 
     if is_working_day(day) and next_working_day(day).month != day.month:
@@ -285,6 +287,8 @@ def _offset(world: World, config: WorldConfig, customer_id: int, invoice_id: int
 
 def open_receivable(world: World, config: WorldConfig, header: Row) -> None:
     """Keep the original gross for cash allocation and original net for the credit limit."""
+    if header["kind"] == "intercompany":
+        return
     ident: int = header["invoice_id"]
     customer_id: int = header["customer_id"]
     day: date = header["issued_on"]

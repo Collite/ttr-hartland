@@ -66,6 +66,7 @@ from hartland_sim.loop import (
     payables,
     pilot,
     routes,
+    shops,
     supply,
 )
 from hartland_sim.loop.events import StopOutcome
@@ -95,7 +96,7 @@ from hartland_sim.period import quarter_end as quarter_end_hook
 from hartland_sim.period import year_end as year_end_hook
 from hartland_sim.setup.portfolio import Sku
 from hartland_sim.setup.rows import Row, Tables, tables
-from hartland_sim.world import Checkpoint, World
+from hartland_sim.world import BillingLine, Checkpoint, World
 
 STEPS = (
     "weather",
@@ -161,6 +162,7 @@ class Today:
     delivery_orders: dict[int, Row] = field(default_factory=dict)
     billing: list[tuple[Row, list[Row]]] = field(default_factory=list)
     drops: list[StopOutcome] = field(default_factory=list)
+    delivered: list[BillingLine] = field(default_factory=list)
     pending_lines: set[int] = field(default_factory=set)
     receipts: Tables = field(default_factory=tables)
     freight_cases: dict[int, int] = field(default_factory=dict)
@@ -192,6 +194,8 @@ class Loop:
     delivery_events: events.EventPolicy | None = None
     sku_units: dict[int, int] = field(default_factory=dict)
     sku_vats: dict[int, int] = field(default_factory=dict)
+    shop_terms: shops.ShopTerms | None = None
+    shop_seconds: float = 0
 
     @classmethod
     def of(
@@ -234,6 +238,7 @@ class Loop:
             delivery_events=events.EventPolicy.of(config.delivery, stories, delivery_terms) if delivery_terms else None,
             sku_units={sku.sku_id: sku.units_per_case for sku in skus},
             sku_vats={sku.sku_id: round(sku.vat_rate * 100) for sku in skus},
+            shop_terms=shops.ShopTerms.of(world, config, stories, skus) if delivery_terms is not None else None,
         )
 
     def run(self, day: date) -> None:
@@ -325,9 +330,12 @@ class Loop:
         self.output.append(day, "rep_prompt", (prompt_row(p, day) for p in briefed))
 
     def orders(self, day: date) -> None:
-        done = orders.step(
-            self.world, self.desk, day, self.today.events, self.output, deliver=self.delivery_terms is not None
-        )
+        events = self.today.events
+        if self.shop_terms is not None and self.output.writes(day):
+            events = [event for event in events if event.channel != shops.CHANNEL]
+            events.extend(self.world.shop_orders)
+            self.world.shop_orders.clear()
+        done = orders.step(self.world, self.desk, day, events, self.output, deliver=self.delivery_terms is not None)
         self.today.picks = done.picks
         self.today.delivery_orders = done.delivery_orders
         self.today.billing = done.billing
@@ -441,6 +449,7 @@ class Loop:
         made, delivered = finance.invoice_day(
             self.world, self.config, day, today.billing, today.drops, today.pending_lines
         )
+        today.delivered = delivered
         for header in made["invoice"]:
             finance.open_receivable(self.world, self.config, header)
         patches: list[finance.Patch] = []
@@ -464,7 +473,14 @@ class Loop:
             costs.outcome(table, ident, values)
 
     def shops(self, day: date) -> None:
-        """Step 8: G4 S4.2."""
+        """Step 8: receive actual drops, serve till demand and queue the next day's replenishment."""
+        if self.shop_terms is not None and self.output.writes(day):
+            started = time.perf_counter()
+            for table, rows in shops.step(
+                self.world, self.shop_terms, day, self.today.delivered, self.today.billing
+            ).items():
+                self.output.append(day, table, rows)
+            self.shop_seconds = max(self.shop_seconds, time.perf_counter() - started)
 
     def documents(self, day: date) -> None:
         """Step 8b for customer letters. DOC.2 supplies the finance and complaint facts."""
