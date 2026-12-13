@@ -2322,6 +2322,29 @@
         }
       }
     },
+    "shops": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base_receipts_day", "cover_days", "sites"],
+      "properties": {
+        "base_receipts_day": { "type": "integer", "minimum": 1 },
+        "cover_days": { "type": "integer", "minimum": 1 },
+        "sites": {
+          "type": "object",
+          "propertyNames": { "pattern": "^SH-[A-Z0-9-]+$" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["opens", "closes", "sunday_open"],
+            "properties": {
+              "opens": { "type": "string", "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" },
+              "closes": { "type": "string", "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" },
+              "sunday_open": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
     "dials": {
       "type": "object",
       "additionalProperties": false,

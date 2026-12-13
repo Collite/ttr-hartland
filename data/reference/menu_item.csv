@@ -1,0 +1,13 @@
+code,name,price_gross,vat_rate,sku_code,consumes_qty_g
+ESPRESSO,Domácí espresso,49,21,2931000000562,7
+RISTRETTO,Silné ristretto,49,21,2931000000562,7
+LUNGO,Dlouhé lungo,54,21,2931000000562,7
+AMERICANO,Jemné americano,59,21,2931000000562,7
+CAPPUCCINO,Cappuccino s mlékem,69,21,2931000000180,7
+LATTE,Mléčné caffè latte,79,21,2931000000562,14
+MACCHIATO,Espresso s mléčnou pěnou,59,21,2931000000562,7
+DECAF,Káva bez kofeinu,59,21,2931000000326,7
+KURECI,Kuřecí polévka s nudlemi,85,12,2931000000586,15
+HOVEZI,Hovězí polévka,89,12,2931000000616,15
+RAJSKA,Rajská polévka,85,12,2931000000678,15
+CIBULOVA,Francouzská cibulová polévka,99,12,2931000001149,250

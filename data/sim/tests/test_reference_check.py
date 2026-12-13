@@ -30,6 +30,7 @@ COMMITTED = (
     "gl_account",
     "kraj",
     "legal_entity",
+    "menu_item",
     "names_first",
     "names_last",
     "okres",

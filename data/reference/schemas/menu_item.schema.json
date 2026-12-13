@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "menu_item.csv — synthetic shared shop menu, gross prices in CZK and grams per serving",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["code", "name", "price_gross", "vat_rate", "sku_code", "consumes_qty_g"],
+  "x-rows": [12, 12],
+  "x-key": ["code"],
+  "properties": {
+    "code": { "type": "string", "pattern": "^[A-Z]+$" },
+    "name": { "type": "string", "minLength": 1, "x-czech": true },
+    "price_gross": { "type": "number", "exclusiveMinimum": 0 },
+    "vat_rate": { "type": "number", "enum": [12, 21] },
+    "sku_code": { "type": "string", "x-ref": "catalogue.sku_code" },
+    "consumes_qty_g": { "type": "number", "exclusiveMinimum": 0 }
+  }
+}

@@ -537,6 +537,20 @@ class Dials:
 
 
 @dataclass(frozen=True)
+class TillHours:
+    opens: str
+    closes: str
+    sunday_open: bool
+
+
+@dataclass(frozen=True)
+class Shops:
+    base_receipts_day: int
+    cover_days: int
+    sites: Mapping[str, TillHours]
+
+
+@dataclass(frozen=True)
 class Documents:
     enabled: bool = False
     letter_share_per_return: float = 0.40
@@ -565,6 +579,7 @@ class WorldConfig:
     demand: DemandScale
     dials: Dials
     documents: Documents = Documents()
+    shops: Shops | None = None
 
     @classmethod
     def load(cls, path: Path = WORLD_FILE) -> WorldConfig:
@@ -574,6 +589,14 @@ class WorldConfig:
         problems = world.field.problems()
         if not math.isclose(sum(world.delivery.events.kind_weights.values()), 1):
             problems.append("delivery.events.kind_weights must sum to 1")
+        if world.shops is not None:
+            problems.extend(
+                f"shops.sites.{code}: closes must follow opens"
+                for code, hours in world.shops.sites.items()
+                if hours.closes <= hours.opens
+            )
+            if not 0 < world.dials.receipts_per_shop_day <= world.shops.base_receipts_day:
+                problems.append("dials.receipts_per_shop_day must be positive and at most shops.base_receipts_day")
         if problems:
             raise ConfigError("\n".join(f"{path.name}: {problem}" for problem in problems))
         return world

@@ -397,6 +397,24 @@ delivery:
 demand:
   quarter_gross: { web: 750, own_shops: 900000 }
 
+# Synthetic trading hours. The own_shop delivery window above is for unloading.
+shops:
+  base_receipts_day: 150
+  cover_days: 5
+  sites:
+    SH-PRAHA-1: { opens: "08:00", closes: "20:00", sunday_open: true }
+    SH-PRAHA-2: { opens: "08:00", closes: "19:00", sunday_open: true }
+    SH-PRAHA-7: { opens: "08:00", closes: "18:00", sunday_open: false }
+    SH-BRNO-1: { opens: "08:00", closes: "19:00", sunday_open: true }
+    SH-BRNO-2: { opens: "08:00", closes: "18:00", sunday_open: false }
+    SH-OSTRAVA: { opens: "08:00", closes: "19:00", sunday_open: true }
+    SH-PLZEN: { opens: "08:00", closes: "18:00", sunday_open: false }
+    SH-OLOMOUC: { opens: "09:00", closes: "18:00", sunday_open: false }
+    SH-LIBEREC: { opens: "08:00", closes: "19:00", sunday_open: true }
+    SH-HRADEC: { opens: "09:00", closes: "18:00", sunday_open: false }
+    SH-BUDEJOVICE: { opens: "08:00", closes: "18:00", sunday_open: false }
+    SH-ZLIN: { opens: "09:00", closes: "18:00", sunday_open: false }
+
 # The volume dials (03 §14): turned down first if the demo VM minds; no story depends on them.
 dials:
   receipts_per_shop_day: 150 # → 50
