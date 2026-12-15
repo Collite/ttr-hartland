@@ -145,3 +145,32 @@ def table gl_journal {
         def column source          { type: text }
     ]
 }
+
+// A recognized exact cost posting or full reversal, in haléře.
+def table cost_pool {
+    primaryKey: [pool_id]
+    columns: [
+        def column pool_id            { type: bigint, isKey: true },
+        def column cost_kind          { type: text },
+        def column source_kind        { type: text },
+        def column source_id          { type: bigint },
+        def column event_kind         { type: text },
+        def column source_month       { type: date },
+        def column recognized_on      { type: date },
+        def column available_on       { type: date },
+        def column posted_halere      { type: bigint },
+        def column unallocated_halere { type: bigint },
+        def column unallocated_reason { type: text, optional: true },
+        def column reverses_pool_id   { type: bigint, optional: true }
+    ]
+}
+
+// A nonzero share of one exact cost posting or reversal on one order line.
+def table cost_allocation {
+    primaryKey: [pool_id, sales_order_line_id]
+    columns: [
+        def column pool_id             { type: bigint, isKey: true },
+        def column sales_order_line_id { type: bigint, isKey: true },
+        def column allocated_halere    { type: bigint }
+    ]
+}

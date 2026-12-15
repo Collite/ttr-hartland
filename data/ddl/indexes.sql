@@ -75,3 +75,4 @@ CREATE INDEX return_request_line_rl_request_number_idx ON hartland.return_reques
 CREATE INDEX return_request_line_rl_customer_sk_idx ON hartland.return_request_line (rl_customer_sk);
 CREATE INDEX return_receipt_rc_line_id_idx ON hartland.return_receipt (rc_line_id);
 CREATE INDEX credit_note_cn_line_id_idx ON hartland.credit_note (cn_line_id);
+CREATE INDEX cost_allocation_sales_order_line_id_idx ON hartland.cost_allocation (sales_order_line_id);

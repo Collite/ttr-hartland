@@ -1511,6 +1511,36 @@ CREATE TABLE hartland.replacement_shipment (
     CONSTRAINT replacement_shipment_rs_item_sk_fkey FOREIGN KEY (rs_item_sk) REFERENCES hartland.sku (sku_id) DEFERRABLE INITIALLY DEFERRED
 );
 
+-- ── finance ─────────────────────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE hartland.cost_pool (
+    pool_id bigint NOT NULL,
+    cost_kind text NOT NULL CHECK (cost_kind IN ('delivery', 'warehouse', 'marketing')),
+    source_kind text NOT NULL CHECK (source_kind IN ('route', 'dc_invoice', 'campaign_charge')),
+    source_id bigint NOT NULL,
+    event_kind text NOT NULL CHECK (event_kind IN ('posting', 'reversal')),
+    source_month date NOT NULL,
+    recognized_on date NOT NULL,
+    available_on date NOT NULL,
+    posted_halere bigint NOT NULL,
+    unallocated_halere bigint NOT NULL,
+    unallocated_reason text CHECK (unallocated_reason IN ('zero_basis')),
+    reverses_pool_id bigint,
+    CONSTRAINT cost_pool_pkey PRIMARY KEY (pool_id),
+    CONSTRAINT cost_pool_source_kind_source_id_event_kind_key UNIQUE (source_kind, source_id, event_kind),
+    CONSTRAINT cost_pool_reverses_pool_id_key UNIQUE (reverses_pool_id),
+    CONSTRAINT cost_pool_reverses_pool_id_fkey FOREIGN KEY (reverses_pool_id) REFERENCES hartland.cost_pool (pool_id) DEFERRABLE INITIALLY DEFERRED
+);
+
+CREATE TABLE hartland.cost_allocation (
+    pool_id bigint NOT NULL,
+    sales_order_line_id bigint NOT NULL,
+    allocated_halere bigint NOT NULL,
+    CONSTRAINT cost_allocation_pkey PRIMARY KEY (pool_id, sales_order_line_id),
+    CONSTRAINT cost_allocation_pool_id_fkey FOREIGN KEY (pool_id) REFERENCES hartland.cost_pool (pool_id) DEFERRABLE INITIALLY DEFERRED,
+    CONSTRAINT cost_allocation_sales_order_line_id_fkey FOREIGN KEY (sales_order_line_id) REFERENCES hartland.sales_order_line (sales_order_line_id) DEFERRABLE INITIALLY DEFERRED
+);
+
 -- ── views ───────────────────────────────────────────────────────────────────────────────────────────────
 
 SET search_path TO hartland;

@@ -2,7 +2,7 @@ package hartland
 
 model db schema hartland
 
-// Every foreign key of data/ddl/schema.sql, by source table in the inventory's order (213; imported at M0 S0.1 T3).
+// Every foreign key of data/ddl/schema.sql, by source table in the inventory's order (216; imported at M0 S0.1 T3).
 // In the database each is DEFERRABLE INITIALLY DEFERRED (contracts §1: the load copies in load_order, and a
 // document's references interleave the groups); TTR-M has no deferrable flag, so it is said here. The names
 // are the database's constraint names.
@@ -848,4 +848,20 @@ def fk replacement_shipment_rs_item_sk_fkey {
 def fk replacement_shipment_rs_line_id_fkey {
     from: [db.hartland.replacement_shipment.rs_line_id],
     to: [db.hartland.return_request_line.rl_line_id]
+}
+
+// -- cost_pool --
+def fk cost_pool_reverses_pool_id_fkey {
+    from: [db.hartland.cost_pool.reverses_pool_id],
+    to: [db.hartland.cost_pool.pool_id]
+}
+
+// -- cost_allocation --
+def fk cost_allocation_pool_id_fkey {
+    from: [db.hartland.cost_allocation.pool_id],
+    to: [db.hartland.cost_pool.pool_id]
+}
+def fk cost_allocation_sales_order_line_id_fkey {
+    from: [db.hartland.cost_allocation.sales_order_line_id],
+    to: [db.hartland.sales_order_line.sales_order_line_id]
 }
