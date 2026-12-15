@@ -196,12 +196,15 @@ def test_rejects_bad_facts_before_writing(tmp_path: Path, fault: str) -> None:
 
 
 def test_rejects_unknown_empty_and_missing_manifest_cutoff(tmp_path: Path) -> None:
-    for expectation in (
-        lambda: fixture_snapshot(tmp_path, []),
-        lambda: fixture_snapshot(tmp_path, [], empty=True, change_manifest=lambda m: m.pop("available_through")),
-    ):
-        with pytest.raises(ValueError):
-            cost_storage.accept_snapshot(tmp_path, expectation(), never_write)
+    with pytest.raises(ValueError):
+        cost_storage.accept_snapshot(tmp_path, fixture_snapshot(tmp_path, []), never_write)
+
+    def omit_cutoff(manifest: dict[str, Any]) -> None:
+        del manifest["available_through"]
+
+    expected = fixture_snapshot(tmp_path, [], empty=True, change_manifest=omit_cutoff)
+    with pytest.raises(ValueError):
+        cost_storage.accept_snapshot(tmp_path, expected, never_write)
 
 
 def test_rejects_early_duplicate_or_missing_reversal_and_identity_reuse(tmp_path: Path) -> None:
@@ -226,3 +229,31 @@ def test_rejects_early_duplicate_or_missing_reversal_and_identity_reuse(tmp_path
             never_write,
             previous=receipt,
         )
+
+
+def test_exact_bigint_edge_and_unrepresentable_reversal(tmp_path: Path) -> None:
+    maximum = 2**63 - 1
+    first = event(100, maximum, {7: maximum})
+    reversal = event(100, -maximum, {7: -maximum}, event_kind="reversal", reverses_pool_id=first["pool_id"])
+    expected = fixture_snapshot(tmp_path, [first, reversal])
+    receipt = cost_storage.accept_snapshot(tmp_path, expected, lambda p, a: None)
+    assert (receipt.pool_rows, receipt.allocation_rows) == (2, 2)
+    impossible = event(100, -(2**63), {7: -(2**63)}, event_kind="reversal", reverses_pool_id=first["pool_id"])
+    with pytest.raises(ValueError, match="full reversal"):
+        cost_storage.accept_snapshot(tmp_path, fixture_snapshot(tmp_path, [first, impossible]), never_write)
+    with pytest.raises(ValueError, match="signed BIGINT"):
+        cost_storage.export_rows(
+            tmp_path / "overflow", [], [{"pool_id": 1, "sales_order_line_id": 7, "allocated_halere": 2**63}]
+        )
+    assert not (tmp_path / "overflow").exists()
+
+
+def test_same_day_replacement_cycle_is_rejected(tmp_path: Path) -> None:
+    first, second = event(100, 1, {7: 1}), event(101, 1, {7: 1})
+    first_reverse = event(100, -1, {7: -1}, event_kind="reversal", reverses_pool_id=first["pool_id"])
+    second_reverse = event(101, -1, {7: -1}, event_kind="reversal", reverses_pool_id=second["pool_id"])
+    first["replaces_pool_id"] = second["pool_id"]
+    second["replaces_pool_id"] = first["pool_id"]
+    approved = fixture_snapshot(tmp_path, [first, second, first_reverse, second_reverse])
+    with pytest.raises(ValueError, match="cyclic replacement"):
+        cost_storage.accept_snapshot(tmp_path, approved, never_write)
