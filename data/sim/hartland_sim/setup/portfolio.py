@@ -49,6 +49,7 @@ class Sku:
     suppliers: tuple[str, ...]
     launched_on: date
     delisted_on: date | None
+    unit_grams: int = 0
 
     @property
     def last_day(self) -> date:
@@ -122,6 +123,7 @@ def build(out: Tables, world: WorldConfig, stories: StoriesConfig, root: Path = 
             suppliers=tuple(item["suppliers"].split(";")),
             launched_on=item["launched_on"],
             delisted_on=item["delisted_on"],
+            unit_grams=item["net_weight_g"],
         )
         skus.append(sku)
         out["sku"].append(

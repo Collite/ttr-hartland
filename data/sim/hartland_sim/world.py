@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from hartland_sim.loop.pos import Measure
     from hartland_sim.loop.prompts import Purchases
     from hartland_sim.loop.routes import DeliveryState
+    from hartland_sim.loop.shops import ShopStock
     from hartland_sim.loop.supply import PickOrder
     from hartland_sim.setup.rows import Row
 
@@ -463,6 +464,9 @@ class World:
     carrier_suppliers: dict[int, int] = field(default_factory=dict)
     carrier_accruals: dict[int, int] = field(default_factory=dict)  # haléře this calendar month
     supplier_payments_due: dict[date, list[int]] = field(default_factory=dict)
+    shop_stock: dict[int, ShopStock] = field(default_factory=dict)
+    shop_orders: list[BasketReady] = field(default_factory=list)
+    shop_pending: dict[int, None] = field(default_factory=dict)  # sales order line IDs awaiting actual delivery
     tourplans: dict[int, Tourplan] = field(default_factory=dict)  # G2 S2.1: by tourplan_id, closed ones too
     tourplan_of: dict[str, int] = field(default_factory=dict)  # G2 S2.1: a store's (osm_id) open tourplan
     # G2 S2.3: the regions' PoS assets by pos_asset_id, every loan by pos_loan_id (returned ones too), each delivery

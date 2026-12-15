@@ -83,6 +83,28 @@ def test_invoice_uses_actual_delivered_quantities_and_prepaid_order() -> None:
     assert round(sum(line["qty_cases"] for line in road_lines), 3) == 2.001
 
 
+def test_delivered_own_shop_replenishment_stays_out_of_external_collections() -> None:
+    world = World(DAY, customers={1: customer(1, "own_shops"), 2: customer(2, "small_retail")})
+    made, delivered = invoice_day(
+        world,
+        CONFIG,
+        DAY,
+        [billing_order(11, 1, 21), billing_order(12, 2, 31)],
+        [drop(100, 11, 21, 2), drop(101, 12, 31, 4)],
+        set(),
+    )
+    internal, external = made["invoice"]
+    assert (internal["kind"], internal["status"], internal["due_on"]) == ("intercompany", "paid", DAY)
+    assert sum(r["qty_cases"] for r in made["invoice_line"] if r["invoice_id"] == internal["invoice_id"]) == 2
+    for header in made["invoice"]:
+        open_receivable(world, CONFIG, header)
+    assert set(world.open_invoices) == {external["invoice_id"]}
+    assert all(payment.customer_id == 2 for payments in world.scheduled_payments.values() for payment in payments)
+    assert all(ident == external["invoice_id"] for due in world.scheduled_dunning.values() for ident, _ in due)
+    returns_day(world, CONFIG, DAY, [line for line in delivered if line.customer_id == 1], set(), {1: 6, 2: 6}, made)
+    assert not made["return"] and len(made["invoice"]) == 2
+
+
 def test_collective_bills_each_ka_at_month_close_and_adds_retries_to_their_line() -> None:
     world = World(DAY, customers={1: customer(1, "big_retail"), 2: customer(2, "gas_ka")})
     january, _ = invoice_day(

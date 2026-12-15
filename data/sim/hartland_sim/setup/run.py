@@ -15,7 +15,7 @@ from datetime import timedelta
 from functools import cached_property
 
 from hartland_sim.config import StoriesConfig, WorldConfig
-from hartland_sim.loop import demand, finance, payables, pos, prompts
+from hartland_sim.loop import demand, finance, payables, pos, prompts, shops
 from hartland_sim.rng import using_master_seed
 from hartland_sim.setup import customers, opening, policies, portfolio, promotions, reference
 from hartland_sim.setup import org as org_setup
@@ -60,6 +60,11 @@ def run(world: WorldConfig | None = None, stories: StoriesConfig | None = None, 
         geography = reference.build(out, world)
         org = org_setup.build(out, world, stories, geography)
         products = portfolio.build(out, world, stories)
+        if world.shops is not None:
+            actual_shops = {code for code, site in geography.sites.items() if site["kind"] == "shop"}
+            if world.shops.sites.keys() != actual_shops:
+                raise ValueError(f"shop till settings must cover exactly these sites: {sorted(actual_shops)}")
+            out["menu_item"].extend(item.csv_row() for item in shops.menu(products.skus))
         covers = policies.stock_policies(out, world, products, stories.anomaly("A-3"))
         policies.rules(out, world, owner=org.actors[SALES].employee_id)
         assets, counters, pos_terms = policies.pos(out, world, stories, geography)

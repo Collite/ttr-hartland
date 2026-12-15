@@ -134,6 +134,21 @@ def test_closed_finance_ignores_facts_first_posted_after_the_cutoff(tmp_path: Pa
     assert set(closed(long, date(2024, 4, 1))) == {"invoice", "invoice_line"}
 
 
+def test_closed_shop_receipts_follow_the_local_day_and_keep_complete_baskets(tmp_path: Path) -> None:
+    short, long = tmp_path / "short", tmp_path / "long"
+    first, later = ["1", "2024-03-31T23:59:00+02:00"], ["2", "2024-04-01T00:01:00+02:00"]
+    header = ["shop_receipt_id", "at"]
+    lines = ["shop_receipt_id", "qty"]
+    _write(short, "shop_receipt", header, [first])
+    _write(long, "shop_receipt", header, [first, later])
+    _write(short, "shop_receipt_line", lines, [["1", "2"], ["1", "1"]])
+    _write(long, "shop_receipt_line", lines, [["1", "2"], ["1", "1"], ["2", "3"]])
+    cutoff = date(2024, 3, 31)
+    assert closed(short, cutoff) == closed(long, cutoff)
+    assert closed(long, date(2024, 3, 30)) == {}
+    assert closed(long, date(2024, 4, 1)) != closed(short, cutoff)
+
+
 def test_a_changed_closed_row_changes_its_table_s_hash(tmp_path: Path) -> None:
     day = date(2024, 2, 10)
     one = _run(tmp_path / "a", [["1", "2024-02-01"]])
