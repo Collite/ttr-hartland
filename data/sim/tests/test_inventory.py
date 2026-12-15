@@ -27,7 +27,7 @@ TABLES = {
     "plans": "sales_plan supply_plan stock_policy prompt_rule lifecycle_rule",
     "orders": "sales_order sales_order_line sales_order_line_discount return",
     "finance": "invoice invoice_line payment payment_allocation dunning supplier ap_invoice gl_account gl_journal "
-    "asset_register",
+    "asset_register cost_pool cost_allocation",
     "supply": "purchase_order purchase_order_line goods_receipt goods_receipt_line inbound_transport supplier_terms "
     "stock_day stock_movement stockout",
     "delivery": "carrier vehicle shipment route route_stop delivery_event dispatch_case dc_invoice",
@@ -74,7 +74,7 @@ def test_every_table_of_the_design_in_its_group(inventory: InventoryConfig) -> N
     for table in inventory.tables:
         by_group.setdefault(table.group, set()).add(table.name)
     assert by_group == {group: set(names.split()) for group, names in TABLES.items()}
-    assert len(inventory.tables) == 100
+    assert len(inventory.tables) == 102
 
 
 def test_the_generators_own_tables_are_not_here(inventory: InventoryConfig) -> None:
@@ -285,3 +285,44 @@ def test_a_schema_problem_names_the_table(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match=r"inventory\.yaml: tables\.customer\.columns\.code\.type: 'varchar'"):
         InventoryConfig.load(_broken(tmp_path, typo))
+
+
+def test_exact_cost_tables_follow_the_approved_grains(inventory: InventoryConfig) -> None:
+    pool, allocation = inventory.tables[-2:]
+    assert (pool.name, allocation.name) == ("cost_pool", "cost_allocation")
+    for table, order, estimate in ((pool, 1080, 42_568), (allocation, 1090, 19_500_000)):
+        assert (table.group, table.load_order, table.writer, table.serves) == (
+            "finance",
+            order,
+            ("month_end",),
+            ("H-L",),
+        )
+        assert table.rows_expected == estimate
+        assert not table.readonly and not table.docwh
+    assert all(table.readonly for table in inventory.tables[:-2])
+    assert pool.pk == ("pool_id",)
+    assert pool.id_key == ("source_kind", "source_id", "event_kind")
+    assert pool.unique == (pool.id_key, ("reverses_pool_id",))
+    assert [(c.name, c.type, c.nullable) for c in pool.columns] == [
+        ("pool_id", "bigint", False),
+        ("cost_kind", "text", False),
+        ("source_kind", "text", False),
+        ("source_id", "bigint", False),
+        ("event_kind", "text", False),
+        ("source_month", "date", False),
+        ("recognized_on", "date", False),
+        ("available_on", "date", False),
+        ("posted_halere", "bigint", False),
+        ("unallocated_halere", "bigint", False),
+        ("unallocated_reason", "text", True),
+        ("reverses_pool_id", "bigint", True),
+    ]
+    assert pool.column("reverses_pool_id").ref == "cost_pool.pool_id"
+    assert allocation.pk == ("pool_id", "sales_order_line_id")
+    assert allocation.id_key is None
+    assert allocation.indexes == (("sales_order_line_id",),)
+    assert [(c.name, c.type, c.nullable, c.ref) for c in allocation.columns] == [
+        ("pool_id", "bigint", False, "cost_pool.pool_id"),
+        ("sales_order_line_id", "bigint", False, "sales_order_line.sales_order_line_id"),
+        ("allocated_halere", "bigint", False, None),
+    ]
