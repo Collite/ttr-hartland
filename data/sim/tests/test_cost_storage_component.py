@@ -16,6 +16,7 @@ from psycopg import sql
 
 from hartland_sim.config import DDL_DIR
 from hartland_sim.ids import business_id
+from hartland_sim.io import cost_storage
 from hartland_sim.io.ddl import DOCWH, OWNER, READONLY
 
 pytestmark = pytest.mark.component
@@ -83,9 +84,10 @@ def test_cost_relations_are_owner_only_after_grants_rerun(owner_db: psycopg.Conn
     for _ in range(2):
         db.execute(grants)
     for name in names:
-        assert db.execute("SELECT has_table_privilege(%s, 'SELECT,INSERT')", (f"hartland.{name}",)).fetchone() == (
-            True,
-        )
+        assert db.execute(
+            "SELECT has_table_privilege(%s, 'SELECT'), has_table_privilege(%s, 'INSERT')",
+            (f"hartland.{name}", f"hartland.{name}"),
+        ).fetchone() == (True, True)
     for role in (READONLY, DOCWH):
         db.execute("RESET ROLE")
         db.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
@@ -112,49 +114,72 @@ def _sales(db: psycopg.Connection, put: Callable[..., None]) -> None:
         put(db, "sales_order", sales_order_id=1, customer_id=1, delivery_point_id=1, dc_site_id=1)
         for line in (7, 42):
             put(
-                db, "sales_order_line", sales_order_line_id=line, sales_order_id=1, sku_id=1, qty_cases=Decimal("2.500")
+                db,
+                "sales_order_line",
+                sales_order_line_id=line,
+                sales_order_id=1,
+                sku_id=1,
+                qty_cases=Decimal("2.500"),
+                list_price_case=Decimal("10.00"),
+                delivery_cost_case=Decimal("0.01"),
             )
 
 
-def _snapshot(root: Path, source: int | None, parents: frozenset[int]) -> Any:
-    from hartland_sim.io import cost_storage
-
+def _snapshot(
+    root: Path, source: int | None, parents: frozenset[int]
+) -> tuple[cost_storage.Expectation, list[tuple[Any, ...]], list[tuple[int, ...]]]:
     root.mkdir()
-    pool: dict[str, Any] = {}
+    pools: list[dict[str, Any]] = []
     allocations: list[dict[str, int]] = []
     register = []
-    if source is not None:
-        pool_id = business_id("cost_pool", f"route\x1f{source}\x1fposting")
+    facts: list[tuple[int, str, int, dict[int, int], int | None, int | None]] = (
+        [] if source is None else [(source, "posting", 1, {7: 1}, None, None)]
+    )
+    if source == 100:
+        second = business_id("cost_pool", "route\x1f101\x1fposting")
+        facts += [
+            (101, "posting", 1, {7: 1}, None, None),
+            (101, "reversal", -1, {7: -1}, second, None),
+            (102, "posting", 3, {7: 2, 42: 1}, None, second),
+            (103, "posting", 5, {}, None, None),
+        ]
+    for key, kind, amount, shares, reverses, replaces in facts:
+        pool_id = business_id("cost_pool", f"route\x1f{key}\x1f{kind}")
         pool = dict(
             pool_id=pool_id,
             cost_kind="delivery",
             source_kind="route",
-            source_id=source,
-            event_kind="posting",
+            source_id=key,
+            event_kind=kind,
             source_month=date(2026, 2, 1),
             recognized_on=date(2026, 2, 28),
             available_on=date(2026, 3, 1),
-            posted_halere=1,
-            unallocated_halere=0,
-            unallocated_reason=None,
-            reverses_pool_id=None,
+            posted_halere=amount,
+            unallocated_halere=0 if shares else amount,
+            unallocated_reason=None if shares else "zero_basis",
+            reverses_pool_id=reverses,
         )
-        allocations.append(dict(pool_id=pool_id, sales_order_line_id=7, allocated_halere=1))
+        pools.append(pool)
+        details = [dict(sales_order_line_id=line, allocated_halere=share) for line, share in shares.items()]
+        allocations.extend(dict(pool_id=pool_id, **detail) for detail in details)
         register.append(
             pool
             | dict(
-                physical_source_id=f"route-{source}",
+                physical_source_id=f"route-{key}",
                 revision="approved",
-                replaces_pool_id=None,
-                basis=[dict(sales_order_line_id=7, weight=2500), dict(sales_order_line_id=42, weight=2500)],
-                shares=[dict(sales_order_line_id=7, allocated_halere=1)],
+                replaces_pool_id=replaces,
+                basis=[dict(sales_order_line_id=line, weight=2500) for line in (7, 42)] if shares else [],
+                shares=details,
             )
         )
-    cost_storage.export_rows(root, [pool] if pool else [], allocations)
+    cost_storage.export_rows(root, pools, allocations)
     register_bytes = json.dumps(register, default=str).encode()
     (root / "register.json").write_bytes(register_bytes)
     names = ("cost_pool.csv", "cost_allocation.csv", "register.json")
-    files = {name: {"rows": len(register), "sha256": sha256((root / name).read_bytes()).hexdigest()} for name in names}
+    files = {
+        name: {"rows": count, "sha256": sha256((root / name).read_bytes()).hexdigest()}
+        for name, count in zip(names, (len(pools), len(allocations), len(register)), strict=True)
+    }
     month_end = date(2026, 2, 28)
     availability = date(2026, 3, 1)
     snapshot_id = f"february-{source}"
@@ -169,7 +194,7 @@ def _snapshot(root: Path, source: int | None, parents: frozenset[int]) -> Any:
         )
     ).encode()
     (root / "manifest.json").write_bytes(manifest)
-    return cost_storage.Expectation(
+    expectation = cost_storage.Expectation(
         snapshot_id=snapshot_id,
         recognition_month_end=month_end,
         available_through=availability,
@@ -177,6 +202,11 @@ def _snapshot(root: Path, source: int | None, parents: frozenset[int]) -> Any:
         register_sha256=sha256(register_bytes).hexdigest(),
         parent_line_ids=parents,
         empty=not register,
+    )
+    return (
+        expectation,
+        sorted(tuple(pool.values()) for pool in pools),
+        sorted(tuple(row.values()) for row in allocations),
     )
 
 
@@ -203,16 +233,15 @@ def test_cost_import_replays_and_a_failed_copy_preserves_facts(
     tmp_path: Path,
     source: int | None,
 ) -> None:
-    from hartland_sim.io import cost_storage
-
     db = owner_db
     _sales(db, put)
     baseline = _view(db)
     assert baseline[0] == [(name, oid, typmod) for names, oid, typmod in SALES_PL for name in names.split()]
     assert [row[0] for row in baseline[1]] == [7, 42]
     assert baseline[1][0][16] == Decimal("2.500")
+    assert baseline[1][0][27] == Decimal("0.03")
     root = tmp_path / "approved"
-    approved = _snapshot(root, source, frozenset({7, 42}))
+    approved, expected_pools, expected_shares = _snapshot(root, source, frozenset({7, 42}))
 
     def load(pools: bytes, shares: bytes) -> None:
         with db.transaction():
@@ -221,20 +250,18 @@ def test_cost_import_replays_and_a_failed_copy_preserves_facts(
             db.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
     receipt = cost_storage.accept_snapshot(root, approved, load)
-    assert (receipt.pool_rows, receipt.allocation_rows) == ((0, 0) if source is None else (1, 1))
-    pool_rows = db.execute(
-        "SELECT pool_id, posted_halere, unallocated_halere FROM hartland.cost_pool ORDER BY 1"
-    ).fetchall()
+    assert (receipt.pool_rows, receipt.allocation_rows) == ((0, 0) if source is None else (5, 5))
+    pool_rows = db.execute("SELECT * FROM hartland.cost_pool ORDER BY 1").fetchall()
     share_rows = db.execute("SELECT * FROM hartland.cost_allocation ORDER BY 1, 2").fetchall()
-    sums = db.execute(
-        "SELECT (SELECT sum(posted_halere) FROM hartland.cost_pool),"
-        " (SELECT sum(allocated_halere) FROM hartland.cost_allocation)"
-    ).fetchone()
+    assert (pool_rows, share_rows) == (expected_pools, expected_shares)
+    sums = db.execute("SELECT sum(posted_halere), sum(unallocated_halere) FROM hartland.cost_pool").fetchone()
+    by_line = db.execute(
+        "SELECT sales_order_line_id, sum(allocated_halere) FROM hartland.cost_allocation GROUP BY 1 ORDER BY 1"
+    ).fetchall()
     if source is None:
-        assert (pool_rows, share_rows, sums) == ([], [], (None, None))
+        assert (sums, by_line) == ((None, None), [])
     else:
-        pool = business_id("cost_pool", f"route\x1f{source}\x1fposting")
-        assert (pool_rows, share_rows, sums) == ([(pool, 1, 0)], [(pool, 7, 1)], (1, 1))
+        assert (sums, by_line) == ((9, 5), [(7, 3), (42, 1)])
     assert cost_storage.accept_snapshot(root, approved, load, previous=receipt) is receipt
 
     def broken_copy(pools: bytes, shares: bytes) -> None:
@@ -244,13 +271,10 @@ def test_cost_import_replays_and_a_failed_copy_preserves_facts(
             _copy(db, "cost_allocation", shares + b"99,7,not-a-bigint\n")
 
     other = tmp_path / "next"
-    next_expected = _snapshot(other, 201, frozenset({7, 42}))
+    next_expected, _, _ = _snapshot(other, 201, frozenset({7, 42}))
     with pytest.raises(psycopg.errors.InvalidTextRepresentation):
         cost_storage.accept_snapshot(other, next_expected, broken_copy, previous=receipt)
-    assert (
-        db.execute("SELECT pool_id, posted_halere, unallocated_halere FROM hartland.cost_pool ORDER BY 1").fetchall()
-        == pool_rows
-    )
+    assert db.execute("SELECT * FROM hartland.cost_pool ORDER BY 1").fetchall() == pool_rows
     assert db.execute("SELECT * FROM hartland.cost_allocation ORDER BY 1, 2").fetchall() == share_rows
     assert cost_storage.accept_snapshot(root, approved, load, previous=receipt) is receipt
     assert _view(db) == baseline
