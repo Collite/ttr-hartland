@@ -648,7 +648,8 @@ class Table:
     id_key: tuple[str, ...] | None = None
     unique: tuple[tuple[str, ...], ...] = ()
     indexes: tuple[tuple[str, ...], ...] = ()
-    docwh: bool = True  # false: an answer the DocWH is scored against, no grant to hartland_docwh
+    docwh: bool = True  # false: excluded from hartland_docwh
+    readonly: bool = True  # false: excluded from hartland_readonly
 
     @property
     def fks(self) -> tuple[ForeignKey, ...]:
