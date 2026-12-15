@@ -95,6 +95,12 @@ ttr-hartland/
 The generator's skeleton, the reference data (`data/reference/`, the catalogue included), `world.yaml`, the inventory
 and its DDL exist today; each other folder arrives with the phase named above.
 
+The `cost_pool` and `cost_allocation` tables store signed integer haléře for exact cost postings, reversals and
+order-line shares. Only `hartland_owner` can use these raw tables among the Hartland roles. The simulator tests
+exercise an isolated CSV import backed by an independently approved register. `sales_pl` still uses the existing
+case rates to display costs. Ordinary builds do not write exact cost rows, and older builds keep their original
+inventory identity.
+
 ## How it is built
 
 Coding by terminal Claude Code from the plan in `project/hartland/plan/` (Collite's task-tracking repo; the design
