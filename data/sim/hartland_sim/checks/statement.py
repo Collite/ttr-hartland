@@ -20,6 +20,7 @@ _AMOUNT_KEYS = (
     "financing_costs",
     "journal_net_pl",
 )
+_MARKDOWN_ESCAPES = str.maketrans({character: f"&#{ord(character)};" for character in "&<>|\\`*_[]!~"})
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,11 @@ def _required_text(value: object, key: str) -> str:
     return " ".join(line.strip() for line in value.strip().splitlines())
 
 
+def _format_amount(amount: int, *, show_plus: bool = False) -> str:
+    grouped = f"{amount:+,}" if show_plus and amount > 0 else f"{amount:,}"
+    return grouped.replace(",", " ").replace("-", "−")
+
+
 def render_statement(
     *,
     amounts: Iterable[tuple[str, int]],
@@ -73,10 +79,11 @@ def render_statement(
     unallocated_cost: int,
 ) -> str:
     """Render supplied signed haléře and labels without calculating financial values."""
-    for key, amount in _keyed(amounts, "amount").items():
+    body_amounts = _keyed(amounts, "amount")
+    for key, amount in body_amounts.items():
         _require_amount(amount, key)
-    body_labels = [_required_text(label, key) for key, label in _keyed(labels, "label").items()]
-    if len(set(body_labels)) != len(body_labels):
+    body_labels = {key: _required_text(label, key) for key, label in _keyed(labels, "label").items()}
+    if len(set(body_labels.values())) != len(body_labels):
         raise ValueError("statement keys require distinct labels")
     _required_text(memo_label, "memo label")
     if isinstance(memo, UnresolvedMemo):
@@ -87,4 +94,27 @@ def render_statement(
     _require_amount(bridge.issued_net, "issued_net")
     _require_amount(bridge.journal_net, "journal_net")
     _require_amount(unallocated_cost, "unallocated_cost")
-    raise NotImplementedError("statement layout is not rendered yet")
+
+    cells = [
+        (
+            body_labels[key].translate(_MARKDOWN_ESCAPES),
+            _format_amount(body_amounts[key], show_plus=key == "journal_net_pl"),
+        )
+        for key in _AMOUNT_KEYS
+    ]
+    rows = [f"| {label} | {value} | | |" for label, value in cells[:10]]
+    (admin_label, admin), (financing_label, financing), (result_label, result) = cells[10:]
+    rows.append(f"| {admin_label} | {admin} | {financing_label} | {financing} |")
+    rows.append(f"| {result_label} | {result} | | |")
+    return "\n".join(
+        (
+            "Částky jsou v haléřích.",
+            "",
+            "## Výkaz",
+            "",
+            "| Položka | Částka | Položka | Částka |",
+            "| --- | ---: | --- | ---: |",
+            *rows,
+            "",
+        )
+    )
