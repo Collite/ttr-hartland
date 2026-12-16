@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -210,11 +210,15 @@ def test_dispatch_retains_new_cargo_and_status_alongside_existing_rows() -> None
     assert sent.pending_lines == {-42, 7}
 
 
-def test_warehouse_capture_preserves_picked_line_and_unassigned_split() -> None:
-    world = World(JAN_CLOSE, stock={(71, DC): Stock(3)})
+@pytest.mark.parametrize("restore", [False, True], ids=["straight", "restored_before_pick"])
+def test_warehouse_capture_preserves_picked_line_and_unassigned_split(restore: bool) -> None:
+    world = World(JAN_CLOSE - timedelta(days=1), stock={(71, DC): Stock(3)}, delivery=DeliveryState())
+    if restore:
+        world = Checkpoint.of(world).restore()
     request = PickOrder(POINT, DC, True, (PickLine(-42, 71, 4.250),), FEB_RETRY)
     picked = pick_day(world, JAN_CLOSE, (request,)).movements
-    state = DeliveryState()
+    state = world.delivery
+    assert state is not None
     header = order(JAN_CLOSE)
     sent = dispatch(JAN_CLOSE, state, warehouse_terms(), {-42: header}, picked, {-42})
     (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], CODES, RATES)
@@ -302,17 +306,34 @@ def test_warehouse_capture_refuses_disputed_membership_without_changing_billing(
     assert capture == observe_picks(JAN_CLOSE, sent, picked[::-1], {})
 
 
-def test_warehouse_capture_refuses_lost_fragments_without_changing_billing() -> None:
+@pytest.mark.parametrize(
+    ("fault", "issues", "basis", "amount"),
+    [
+        ("missing", {"shipment_quantity_mismatch", "quantity_mismatch"}, 3, 104.50),
+        ("surplus", {"surplus_fragment", "quantity_mismatch"}, 3, 104.50),
+        ("duplicate", {"duplicate_shipment", "quantity_mismatch"}, 5, 107.50),
+    ],
+)
+def test_warehouse_capture_refuses_disputed_fragments_without_changing_billing(
+    fault: str, issues: set[str], basis: int, amount: float
+) -> None:
     picked = [pick_for_warehouse(JAN_CLOSE, -42, 3)]
     state = DeliveryState()
     sent = dispatch(JAN_CLOSE, state, warehouse_terms(), {-42: order(JAN_CLOSE)}, picked, ())
-    sent.new_shipments[0] = replace(sent.new_shipments[0], cargo=())
+    first = sent.new_shipments[0]
+    if fault == "missing":
+        sent.new_shipments[0] = replace(first, cargo=())
+    elif fault == "surplus":
+        sent.new_shipments[0] = replace(first, cargo=(replace(first.cargo[0], line_id=7),))
+    else:
+        sent.new_shipments.append(first)
+        sent.rows["shipment"].append(first.csv_row())
     (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], CODES, RATES)
-    assert (invoice["cases_handled"], invoice["amount"]) == (3, 104.50)
+    assert (invoice["cases_handled"], invoice["amount"]) == (basis, amount)
 
     capture = observe_picks(JAN_CLOSE, sent, picked, {})
-    assert capture.fragments == () and capture.billed_cases == ((DC, 3000),)
-    assert {issue.kind for issue in capture.issues} >= {"shipment_quantity_mismatch", "quantity_mismatch"}
+    assert capture.fragments == () and capture.billed_cases == ((DC, basis * 1000),)
+    assert {issue.kind for issue in capture.issues} == issues
 
 
 def test_warehouse_capture_replays_pick_tail_and_keeps_carry_out_of_the_next_month() -> None:
@@ -333,6 +354,10 @@ def test_warehouse_capture_replays_pick_tail_and_keeps_carry_out_of_the_next_mon
     prefix_order = {**order(FEB_START), "sales_order_id": 10}
     first = dispatch(FEB_START, state, terms, {7: prefix_order}, [prefix_move], {-42})
     assert sum(row["cases"] for row in first.rows["shipment"]) == 0.750
+    first_capture = observe_picks(FEB_START, first, [prefix_move], {})
+    (first_fragment,) = first_capture.fragments
+    assert (first_fragment.line_id, first_fragment.milli_cases) == (7, 750)
+    assert first_fragment.shipment_id not in {shipment.shipment_id for shipment in road.shipments}
     assert not warehouse_day(state, FEB_START, first.rows["shipment"], CODES, RATES)
     assert state.warehouse_cases == {DC: 750}
     world.day = FEB_START
@@ -353,6 +378,7 @@ def test_warehouse_capture_replays_pick_tail_and_keeps_carry_out_of_the_next_mon
         prefix = current_state.warehouse_cases.copy()
         assert not warehouse_day(current_state, FEB_RETRY, later.rows["shipment"], CODES, RATES)
         (feb_invoice,) = warehouse_day(current_state, FEB_CLOSE, [], CODES, RATES)
+        assert feb_invoice["dc_invoice_id"] == row_id("dc_invoice", dc=DC, month=FEB_START)
         assert (feb_invoice["month"], feb_invoice["cases_handled"], feb_invoice["amount"]) == (
             FEB_START,
             2,
