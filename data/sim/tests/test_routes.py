@@ -1,7 +1,6 @@
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 
@@ -11,7 +10,6 @@ from hartland_sim.io.delivery_costs import SALES_LINES, DeliveryCosts
 from hartland_sim.loop import build as builder
 from hartland_sim.loop.delivery_finance import warehouse_day
 from hartland_sim.loop.routes import (
-    DeliveryDay,
     DeliveryPoint,
     DeliveryState,
     DeliveryTerms,
@@ -23,12 +21,10 @@ from hartland_sim.loop.routes import (
 )
 from hartland_sim.loop.supply import PickLine, PickOrder, movement, pick_day
 from hartland_sim.loop.vrp import PlannedStop, RoutePlan, Vehicle
+from hartland_sim.loop.warehouse import observe_picks
 from hartland_sim.setup.policies import fleet as setup_fleet
 from hartland_sim.setup.rows import Row, columns, tables
 from hartland_sim.world import Checkpoint, Stock, World
-
-if TYPE_CHECKING:
-    from hartland_sim.loop.warehouse import WarehousePicks
 
 DC, POINT = 11, 12
 LIMIT = Capacity(cases=120, kg=900)
@@ -214,12 +210,6 @@ def test_dispatch_retains_new_cargo_and_status_alongside_existing_rows() -> None
     assert sent.pending_lines == {-42, 7}
 
 
-def observe(day: date, delivered: DeliveryDay, picked: list[Row], prefix: dict[int, int]) -> "WarehousePicks":
-    from hartland_sim.loop.warehouse import observe_picks
-
-    return observe_picks(day, delivered, picked, prefix)
-
-
 def test_warehouse_capture_preserves_picked_line_and_unassigned_split() -> None:
     world = World(JAN_CLOSE, stock={(71, DC): Stock(3)})
     request = PickOrder(POINT, DC, True, (PickLine(-42, 71, 4.250),), FEB_RETRY)
@@ -234,7 +224,7 @@ def test_warehouse_capture_preserves_picked_line_and_unassigned_split() -> None:
     assert (invoice["cases_handled"], invoice["amount"]) == (3, 104.50)
     assert state.retry_headers == {-42: header}
 
-    capture = observe(JAN_CLOSE, sent, picked, {})
+    capture = observe_picks(JAN_CLOSE, sent, picked, {})
     assert capture.day == JAN_CLOSE and capture.billed_cases == ((DC, 3000),)
     assert capture.issues == () and capture.unobserved_prefix == ()
     assert [fragment.stock_movement_id for fragment in capture.fragments] == [picked[0]["stock_movement_id"]] * 2
@@ -257,12 +247,12 @@ def test_warehouse_capture_keeps_identical_same_sku_lines_distinct() -> None:
     (shipment,) = sent.rows["shipment"]
     assert shipment["cases"] == 1.5
 
-    capture = observe(JAN_CLOSE, sent, picked, {})
+    capture = observe_picks(JAN_CLOSE, sent, picked, {})
     assert capture.issues == ()
     assert {
         (item.stock_movement_id, item.line_id, item.milli_cases, item.shipment_id) for item in capture.fragments
     } == {(move["stock_movement_id"], move["ref_id"], 750, shipment["shipment_id"]) for move in picked}
-    assert capture == observe(JAN_CLOSE, sent, picked[::-1], {})
+    assert capture == observe_picks(JAN_CLOSE, sent, picked[::-1], {})
 
 
 @pytest.mark.parametrize("reason", ["held_without_shipment", "opening_pick"])
@@ -278,7 +268,7 @@ def test_warehouse_capture_distinguishes_unbilled_picks_from_zero(reason: str) -
     (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], CODES, RATES)
     assert (invoice["cases_handled"], invoice["amount"]) == (0, 100)
 
-    capture = observe(JAN_CLOSE, sent, [pick], {})
+    capture = observe_picks(JAN_CLOSE, sent, [pick], {})
     assert capture.fragments == () and capture.billed_cases == ()
     (issue,) = capture.issues
     assert (issue.kind, issue.stock_movement_id, issue.line_id, issue.dc_site_id, issue.milli_cases) == (
@@ -288,7 +278,7 @@ def test_warehouse_capture_distinguishes_unbilled_picks_from_zero(reason: str) -
         DC,
         3000,
     )
-    empty = observe(JAN_CLOSE, sent, [], {})
+    empty = observe_picks(JAN_CLOSE, sent, [], {})
     assert empty.issues == () and empty.fragments == ()
 
 
@@ -305,11 +295,11 @@ def test_warehouse_capture_refuses_disputed_membership_without_changing_billing(
     (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], CODES, RATES)
     assert (invoice["cases_handled"], invoice["amount"]) == (1.5, 102.25)
 
-    capture = observe(JAN_CLOSE, sent, picked, {})
+    capture = observe_picks(JAN_CLOSE, sent, picked, {})
     assert capture.fragments == () and capture.billed_cases == ((DC, 1500),)
     assert {issue.kind for issue in capture.issues} == {reason}
     assert sum(issue.milli_cases for issue in capture.issues) == 1500
-    assert capture == observe(JAN_CLOSE, sent, picked[::-1], {})
+    assert capture == observe_picks(JAN_CLOSE, sent, picked[::-1], {})
 
 
 def test_warehouse_capture_refuses_lost_fragments_without_changing_billing() -> None:
@@ -320,7 +310,7 @@ def test_warehouse_capture_refuses_lost_fragments_without_changing_billing() -> 
     (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], CODES, RATES)
     assert (invoice["cases_handled"], invoice["amount"]) == (3, 104.50)
 
-    capture = observe(JAN_CLOSE, sent, picked, {})
+    capture = observe_picks(JAN_CLOSE, sent, picked, {})
     assert capture.fragments == () and capture.billed_cases == ((DC, 3000),)
     assert {issue.kind for issue in capture.issues} >= {"shipment_quantity_mismatch", "quantity_mismatch"}
 
@@ -368,7 +358,7 @@ def test_warehouse_capture_replays_pick_tail_and_keeps_carry_out_of_the_next_mon
             2,
             103,
         )
-        capture = observe(FEB_RETRY, later, retry, prefix)
+        capture = observe_picks(FEB_RETRY, later, retry, prefix)
         assert capture.unobserved_prefix == ((DC, 750),)
         assert capture.billed_cases == ((DC, 1250),)
         (fragment,) = capture.fragments

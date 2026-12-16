@@ -68,6 +68,7 @@ from hartland_sim.loop import (
     routes,
     shops,
     supply,
+    warehouse,
 )
 from hartland_sim.loop.events import StopOutcome
 from hartland_sim.loop.field import (
@@ -167,6 +168,7 @@ class Today:
     receipts: Tables = field(default_factory=tables)
     freight_cases: dict[int, int] = field(default_factory=dict)
     carrier_charges: dict[int, tuple[int, int]] = field(default_factory=dict)
+    warehouse_picks: warehouse.WarehousePicks | None = None
 
 
 @dataclass
@@ -399,6 +401,9 @@ class Loop:
         }
         done = routes.dispatch(day, state, terms, self.today.delivery_orders, self.today.picked_movements, retries)
         self.today.pending_lines = done.pending_lines
+        self.today.warehouse_picks = warehouse.observe_picks(
+            day, done, self.today.picked_movements, state.warehouse_cases
+        )
         for table, rows in done.rows.items():
             self.output.append(day, table, rows)
         invoices = delivery_finance.warehouse_day(
