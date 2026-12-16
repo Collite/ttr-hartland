@@ -22,10 +22,11 @@ from hartland_sim.loop.day import STEPS, Loop
 from hartland_sim.loop.events import EventPolicy
 from hartland_sim.loop.pricing import channel_list, standard_list
 from hartland_sim.loop.routes import DeliveryPoint, DeliveryState, DeliveryTerms, Fleet
-from hartland_sim.loop.supply import movement
+from hartland_sim.loop.supply import PickLine, PickOrder, movement, pick_day
+from hartland_sim.loop.warehouse import WarehousePicks
 from hartland_sim.loop.warmup import Output
 from hartland_sim.setup.run import Setup
-from hartland_sim.world import Checkpoint, Duty, World
+from hartland_sim.world import Checkpoint, Duty, Stock, World
 
 WORLD = WorldConfig.load()
 STORIES = StoriesConfig.load()
@@ -225,3 +226,97 @@ def test_delivery_captures_picks_before_monthly_billing_clears_the_prefix(openin
         "103.00",
     )
     assert state.warehouse_cases == {}
+
+
+def test_restored_zero_warehouse_prefix_is_distinct_from_observed_empty_days(opening: Setup, tmp_path: Path) -> None:
+    first = date(2024, 2, 1)
+    tail = date(2024, 2, 2)
+    next_month = date(2024, 3, 1)
+    dc, sku, line = 11, 71, -42
+    depot = (50.0, 15.0)
+    config = replace(WORLD, delivery=replace(WORLD.delivery, warehouse_rates={"DC-TEST": WarehouseRate(100, 1.5)}))
+    terms = DeliveryTerms(
+        points={dc: DeliveryPoint(dc, dc, depot, (None, None), 2)},
+        depots={dc: depot},
+        weights={sku: 5},
+        fleet=Fleet({}),
+        capacities={dc: Capacity(2, 900)},
+        dc_codes={dc: "DC-TEST"},
+    )
+
+    def open_loop(world: World, path: Path, costs: DeliveryCosts) -> tuple[Loop, CsvWriter]:
+        loop, writer = _loop(opening, world, path)
+        loop.config = config
+        loop.delivery_terms = terms
+        loop.delivery_costs = costs
+        loop.delivery_events = EventPolicy(config.delivery, None, 1, 0, 0, False)
+        return loop, writer
+
+    def observe(loop: Loop, day: date, status: str | None = None) -> WarehousePicks:
+        assert day == loop.world.day + timedelta(days=1)
+        loop.weather(day)
+        if status is not None:
+            loop.today.delivery_orders = {
+                line: {
+                    "status": status,
+                    "sales_order_id": line,
+                    "order_no": f"OBJ-{day:%Y%m%d}",
+                    "delivery_point_id": dc,
+                    "dc_site_id": dc,
+                    "ordered_on": day,
+                }
+            }
+            cases = 3 if status == "held" else 2
+            picked = pick_day(loop.world, day, (PickOrder(dc, dc, True, (PickLine(line, sku, cases),)),))
+            loop.today.picked_movements = picked.movements
+        loop.delivery(day)
+        observed = loop.today.warehouse_picks
+        assert observed is not None
+        loop.checkpoint(day)
+        return observed
+
+    controls = []
+    for mode in ("restored_hold", "restored_empty", "continuous_empty"):
+        run = tmp_path / mode
+        world = _at(opening, first - timedelta(days=1))
+        world.stock[(sku, dc)] = Stock(10)
+        world.delivery = DeliveryState()
+        with DeliveryCosts() as costs:
+            loop, writer = open_loop(world, run, costs)
+            with writer:
+                prefix = observe(loop, first, "held" if mode == "restored_hold" else None)
+            assert prefix.billed_cases == ()
+            assert world.delivery.warehouse_cases == {}
+            if mode == "restored_hold":
+                assert [(issue.kind, issue.milli_cases) for issue in prefix.issues] == [("held_without_shipment", 3000)]
+                assert world.stock[(sku, dc)].on_hand == 7
+            else:
+                assert prefix.issues == () and world.stock[(sku, dc)].on_hand == 10
+            if mode != "continuous_empty":
+                if mode == "restored_empty":
+                    world.delivery.warehouse_cases[dc] = 0  # Also exercise a present zero counter.
+                checkpoint = Checkpoint.of(world)
+                loop, writer = open_loop(checkpoint.restore(), run, costs)
+            observed = []
+            with writer:
+                day = tail
+                while day < next_month:
+                    capture = observe(loop, day, "released" if day == tail else None)
+                    observed.append(capture)
+                    day += timedelta(days=1)
+                rollover = observe(loop, next_month)
+            assert costs.db is None
+
+        (invoice,) = _rows(run, "dc_invoice")
+        (fragment,) = observed[0].fragments
+        assert fragment.milli_cases == 2000 and observed[0].issues == ()
+        assert (invoice["month"], invoice["cases_handled"], invoice["amount"]) == ("2024-02-01", "2.000", "103.00")
+        if mode == "continuous_empty":
+            assert all(picks.unobserved_prefix == () and picks.missing_prefix is None for picks in observed)
+        else:
+            assert all(picks.unobserved_prefix == ((dc, 0),) for picks in observed)
+            assert all(picks.missing_prefix == (first, first) for picks in observed)
+        assert prefix.missing_prefix is None
+        assert rollover.missing_prefix is None and rollover.unobserved_prefix == ()
+        controls.append((observed[0].fragments, invoice))
+    assert controls[0] == controls[1] == controls[2]
