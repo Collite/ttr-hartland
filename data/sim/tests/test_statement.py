@@ -134,10 +134,12 @@ def test_one_haler_deltas_survive_without_recalculating_the_result() -> None:
 
 def test_label_delimiters_and_line_breaks_stay_inside_the_cell() -> None:
     label = r"Správní | **náklady** \ [pozn.] <i> &"
-    labels = tuple((key, f"{label}\r\nčlenění" if key == "administration_costs" else value) for key, value in LABELS)
+    labels = tuple(
+        (key, f"{label}\r\nčlenění\t  služeb" if key == "administration_costs" else value) for key, value in LABELS
+    )
     rows = _body_cells(_render(labels=labels))
     assert len(rows) == 12
-    assert rows[10] == [f"{label} členění", "−2 500", "Finanční náklady", "−1 500"]
+    assert rows[10] == [f"{label} členění služeb", "−2 500", "Finanční náklady", "−1 500"]
 
 
 @pytest.mark.parametrize(
@@ -168,6 +170,34 @@ def test_labels_are_complete_and_identifiable(labels: tuple[tuple[str, str], ...
         _render(labels=labels)
 
 
+@pytest.mark.parametrize(
+    "financing_label",
+    [
+        "Režijní  náklady",
+        "Režijní\t\u00a0náklady",
+        "Režijní\u200b náklady",
+        "Rez\u030cijni\u0301 na\u0301klady",
+    ],
+    ids=["repeated-space", "mixed-space", "zero-width-space", "decomposed-czech"],
+)
+def test_row_11_requires_distinct_rendered_labels(financing_label: str) -> None:
+    labels = (
+        *LABELS[:10],
+        ("administration_costs", "Režijní náklady"),
+        ("financing_costs", financing_label),
+        LABELS[-1],
+    )
+    with pytest.raises(ValueError, match="distinct labels"):
+        _render(labels=labels)
+
+
+@pytest.mark.parametrize("label", ["\u200b", "\u200c \u2060", "\ufeff\u034f"], ids=["zwsp", "joiners", "format-mark"])
+def test_invisible_body_label_is_rejected(label: str) -> None:
+    labels = (*LABELS[:10], ("administration_costs", label), *LABELS[11:])
+    with pytest.raises(ValueError, match="administration_costs.*nonblank"):
+        _render(labels=labels)
+
+
 @pytest.mark.parametrize("value", [True, False, 4_000.0, "4000", None])
 def test_amounts_must_be_integers(value: object) -> None:
     with pytest.raises(ValueError, match="gross_revenue.*integer"):
@@ -180,9 +210,10 @@ def test_memo_requires_integer_or_explicit_valid_reason(value: object) -> None:
         _render(memo=cast(int | UnresolvedMemo, value))
 
 
-def test_memo_label_must_be_nonblank() -> None:
+@pytest.mark.parametrize("label", ["\u00a0", "\u200b\ufeff"])
+def test_memo_label_must_be_nonblank(label: str) -> None:
     with pytest.raises(ValueError, match="memo label.*nonblank"):
-        _render(memo_label="\u00a0")
+        _render(memo_label=label)
 
 
 @pytest.mark.parametrize("field", ["order_net", "issued_net", "journal_net"])

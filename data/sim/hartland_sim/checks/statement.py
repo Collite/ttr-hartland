@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from unicodedata import category, normalize
 
 _AMOUNT_KEYS = (
     "gross_revenue",
@@ -69,6 +70,16 @@ def _required_text(value: object, key: str) -> str:
     return " ".join(line.strip() for line in value.strip().splitlines())
 
 
+def _required_label(value: object, key: str) -> str:
+    if isinstance(value, str):
+        # Compare the same text we emit. Invisible formatting cannot distinguish Czech labels.
+        without_format_controls = "".join(character for character in value if category(character) != "Cf")
+        label = normalize("NFC", " ".join(without_format_controls.split()))
+        if any(category(character)[0] in "LNPS" for character in label):
+            return label
+    raise ValueError(f"{key} must be nonblank text")
+
+
 def _format_amount(amount: int, *, show_plus: bool = False) -> str:
     grouped = f"{amount:+,}" if show_plus and amount > 0 else f"{amount:,}"
     return grouped.replace(",", " ").replace("-", "−")
@@ -87,10 +98,10 @@ def render_statement(
     body_amounts = _keyed(amounts, "amount")
     for key, amount in body_amounts.items():
         _require_amount(amount, key)
-    body_labels = {key: _required_text(label, key) for key, label in _keyed(labels, "label").items()}
+    body_labels = {key: _required_label(label, key) for key, label in _keyed(labels, "label").items()}
     if len(set(body_labels.values())) != len(body_labels):
         raise ValueError("statement keys require distinct labels")
-    memo_heading = _required_text(memo_label, "memo label").translate(_MARKDOWN_ESCAPES)
+    memo_heading = _required_label(memo_label, "memo label").translate(_MARKDOWN_ESCAPES)
     if isinstance(memo, UnresolvedMemo):
         reason = _required_text(memo.reason, "memo reason").translate(_MARKDOWN_ESCAPES)
         memo_text = f"Částka neurčena. {reason}"
