@@ -1,4 +1,9 @@
-"""Internal Czech Markdown layout for already valued statement inputs."""
+"""Internal Czech Markdown layout for already valued statement inputs.
+
+The caller supplies signed integer haléře and Czech labels. This module has no
+data access or file output. It preserves valuation, posting and reconciliation
+results as supplied, including the journal result and any unallocated cost.
+"""
 
 from __future__ import annotations
 
@@ -85,11 +90,13 @@ def render_statement(
     body_labels = {key: _required_text(label, key) for key, label in _keyed(labels, "label").items()}
     if len(set(body_labels.values())) != len(body_labels):
         raise ValueError("statement keys require distinct labels")
-    _required_text(memo_label, "memo label")
+    memo_heading = _required_text(memo_label, "memo label").translate(_MARKDOWN_ESCAPES)
     if isinstance(memo, UnresolvedMemo):
-        _required_text(memo.reason, "memo reason")
+        reason = _required_text(memo.reason, "memo reason").translate(_MARKDOWN_ESCAPES)
+        memo_text = f"Částka neurčena. {reason}"
     else:
         _require_amount(memo, "memo amount")
+        memo_text = _format_amount(memo)
     _require_amount(bridge.order_net, "order_net")
     _require_amount(bridge.issued_net, "issued_net")
     _require_amount(bridge.journal_net, "journal_net")
@@ -110,11 +117,22 @@ def render_statement(
         (
             "Částky jsou v haléřích.",
             "",
+            f"**{memo_heading}** · {memo_text}",
+            "",
             "## Výkaz",
             "",
             "| Položka | Částka | Položka | Částka |",
             "| --- | ---: | --- | ---: |",
             *rows,
+            "",
+            "## Odsouhlasení tržeb a výsledku",
+            "",
+            "| Položka | Částka |",
+            "| --- | ---: |",
+            f"| Čisté tržby z objednávek | {_format_amount(bridge.order_net)} |",
+            f"| Čisté tržby podle vystavených dokladů | {_format_amount(bridge.issued_net)} |",
+            f"| Čisté tržby podle účetního deníku | {_format_amount(bridge.journal_net)} |",
+            f"| Nepřiřazené náklady | {_format_amount(unallocated_cost)} |",
             "",
         )
     )

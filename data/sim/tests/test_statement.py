@@ -52,15 +52,19 @@ def _render(
     )
 
 
-def _body_cells(document: str) -> list[list[str]]:
-    table = document.split("\n## Výkaz\n\n", 1)[1].split("\n\n", 1)[0]
+def _read_rows(document: str, heading: str, column_count: int) -> list[list[str]]:
+    table = document.split(f"\n## {heading}\n\n", 1)[1].split("\n\n", 1)[0]
     rows = []
     for line in table.splitlines():
         boundary_start, *cells, boundary_end = line.split("|")
         assert boundary_start == boundary_end == ""
-        assert len(cells) == 4
+        assert len(cells) == column_count
         rows.append([unescape(cell.strip()) for cell in cells])
     return rows[2:]
+
+
+def _body_cells(document: str) -> list[list[str]]:
+    return _read_rows(document, "Výkaz", 4)
 
 
 def _read_amount(text: str) -> int:
@@ -85,6 +89,55 @@ def test_all_thirteen_amounts_appear_in_twelve_body_rows() -> None:
 def test_journal_result_is_supplied_even_for_a_loss_or_zero(amount: int, expected: str) -> None:
     document = _render(amounts=(*AMOUNTS[:-1], ("journal_net_pl", amount)))
     assert _body_cells(document)[11][1] == expected
+
+
+def test_shuffled_keyed_inputs_render_identically() -> None:
+    amounts = iter((*AMOUNTS[3:], *AMOUNTS[:3]))
+    assert _render(amounts=amounts, labels=reversed(LABELS)) == _render()
+
+
+@pytest.mark.parametrize("memo", [0, 8_487, UNRESOLVED_MEMO])
+def test_memo_above_the_body_distinguishes_known_amount_from_unresolved(memo: int | UnresolvedMemo) -> None:
+    before_body, _ = _render(memo=memo).split("## Výkaz", 1)
+    (memo_line,) = [line for line in before_body.splitlines() if MEMO_LABEL in line]
+    label, value = memo_line.split(" · ", 1)
+    assert label == f"**{MEMO_LABEL}**"
+    if isinstance(memo, UnresolvedMemo):
+        assert value == f"Částka neurčena. {MEMO_REASON}"
+    else:
+        assert _read_amount(value) == memo
+
+
+def test_bridge_and_unallocated_cost_are_separate_from_the_body() -> None:
+    document = _render()
+    bridge_rows = _read_rows(document, "Odsouhlasení tržeb a výsledku", 2)
+    assert [(label, _read_amount(value)) for label, value in bridge_rows] == [
+        ("Čisté tržby z objednávek", 88_000),
+        ("Čisté tržby podle vystavených dokladů", 80_199),
+        ("Čisté tržby podle účetního deníku", 79_699),
+        ("Nepřiřazené náklady", 500),
+    ]
+    assert document.index("## Výkaz") < document.index("## Odsouhlasení tržeb a výsledku")
+
+
+def test_one_haler_deltas_survive_without_recalculating_the_result() -> None:
+    body = _body_cells(_render())
+    amounts = tuple((key, -4_001 if key == "sales_promotions" else value) for key, value in AMOUNTS)
+    bridge = RevenueBridge(order_net=88_000, issued_net=80_198, journal_net=79_699)
+    document = _render(amounts=amounts, bridge=bridge, unallocated_cost=501)
+
+    body[2][1] = "−4 001"
+    assert _body_cells(document) == body
+    bridge_rows = _read_rows(document, "Odsouhlasení tržeb a výsledku", 2)
+    assert [_read_amount(value) for _, value in bridge_rows] == [88_000, 80_198, 79_699, 501]
+
+
+def test_label_delimiters_and_line_breaks_stay_inside_the_cell() -> None:
+    label = r"Správní | **náklady** \ [pozn.] <i> &"
+    labels = tuple((key, f"{label}\r\nčlenění" if key == "administration_costs" else value) for key, value in LABELS)
+    rows = _body_cells(_render(labels=labels))
+    assert len(rows) == 12
+    assert rows[10] == [f"{label} členění", "−2 500", "Finanční náklady", "−1 500"]
 
 
 @pytest.mark.parametrize(
