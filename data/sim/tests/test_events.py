@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
@@ -161,7 +162,39 @@ def play_dispatch(
         lambda self, route, *_: (incident[1], 0) if incident is not None and route is incident[0] else (None, 0),
     )
     with using_master_seed(4237):
-        return play_day(due, day, terms, policy, Climate.load(), lambda _: 488)
+        playback = play_day(due, day, terms, policy, Climate.load(), lambda _: 488)
+    assert_route_charge_rollups(playback)
+    return playback
+
+
+def assert_route_charge_rollups(playback: DayPlayback) -> None:
+    played_ids = {trip.route.rows.route["route_id"] for trip in playback.played}
+    assert len(played_ids) == len(playback.played)
+    assert set(playback.route_charges) == played_ids
+    charge_payable = {
+        ident: (charge.carrier_id, charge.charge_halere) for ident, charge in playback.route_charges.items()
+    }
+    assert charge_payable == playback.payable
+    costs = {
+        ident: patch["actual_cost"]
+        for table, ident, patch in playback.patches
+        if table == "route" and "actual_cost" in patch
+    }
+    assert costs == {ident: cents / 100 for ident, (_, cents) in charge_payable.items()}
+
+    by_line: defaultdict[int, int] = defaultdict(int)
+    by_carrier: defaultdict[int, int] = defaultdict(int)
+    for charge in playback.route_charges.values():
+        by_carrier[charge.carrier_id] += charge.charge_halere
+        shares = dict(charge.shares)
+        assert sum(shares.values()) == (charge.charge_halere if charge.basis else 0)
+        for line, _ in charge.basis:
+            by_line[line] += shares.get(line, 0)
+    legacy_by_carrier: defaultdict[int, int] = defaultdict(int)
+    for carrier, cents in playback.payable.values():
+        legacy_by_carrier[carrier] += cents
+    assert by_carrier == legacy_by_carrier
+    assert by_line == playback.actual_line_cents
 
 
 def test_played_route_charges_keep_fractional_signed_ties_per_route(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -227,6 +260,7 @@ def test_dispatch_replaces_routes_through_frozen_fields(
     prefix = row_id("route", dc=11, day=day, vehicle=5, version=2)
     old = row_id("route", dc=11, day=day, vehicle=5, version=1)
     assert case["resolution"] == resolution and case["dispatcher_employee_id"] == 488
+    assert case["extra_cost"] == (100 if resolution == "swap_carrier" else 0)
     assert event["kind"] == "breakdown" and case["delivery_event_id"] == event["delivery_event_id"]
     assert event["route_id"] == prefix
     route_patch = {
@@ -378,12 +412,16 @@ def test_carried_route_cost_keeps_previous_share_and_replaces_new_plan() -> None
 
     route = road_route()
     line, planned = next(iter(route.rows.line_cost_cents.items()))
-    state = DeliveryState(line_cost_cents={line: 1700 + planned})
+    future = plan_dispatch_route(route.vehicle, (dispatch_shipment(99, (PickedCargo(999, 1, 2),), date(2024, 1, 9)),))
+    state = DeliveryState(
+        line_cost_cents={line: 1700 + planned, **future.rows.line_cost_cents},
+        road_routes={date(2024, 1, 9): [future]},
+    )
     other = next(key for key in route.rows.line_cost_cents if key != line)
     state.line_cost_cents[other] = route.rows.line_cost_cents[other]
     result = replace_planned_costs(state, (route,), {line: 1900, other: 150})
     assert result == {line: 3600, other: 150}
-    assert state.line_cost_cents == result
+    assert state.line_cost_cents == {**result, 999: 10_000}
 
 
 def test_warehouse_invoices_use_synthetic_tariffs_only_at_month_close() -> None:
