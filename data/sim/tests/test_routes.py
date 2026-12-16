@@ -21,7 +21,7 @@ from hartland_sim.loop.routes import (
 )
 from hartland_sim.loop.supply import PickLine, PickOrder, movement, pick_day
 from hartland_sim.loop.vrp import PlannedStop, RoutePlan, Vehicle
-from hartland_sim.loop.warehouse import observe_picks
+from hartland_sim.loop.warehouse import WarehouseMonth, observe_picks
 from hartland_sim.setup.policies import fleet as setup_fleet
 from hartland_sim.setup.rows import Row, columns, tables
 from hartland_sim.world import Checkpoint, Stock, World
@@ -228,7 +228,7 @@ def test_warehouse_capture_preserves_picked_line_and_unassigned_split(restore: b
     assert (invoice["cases_handled"], invoice["amount"]) == (3, 104.50)
     assert state.retry_headers == {-42: header}
 
-    capture = observe_picks(JAN_CLOSE, sent, picked, {})
+    capture = observe_picks(JAN_CLOSE, sent, picked)
     assert capture.day == JAN_CLOSE and capture.billed_cases == ((DC, 3000),)
     assert capture.issues == () and capture.unobserved_prefix == ()
     assert [fragment.stock_movement_id for fragment in capture.fragments] == [picked[0]["stock_movement_id"]] * 2
@@ -251,12 +251,12 @@ def test_warehouse_capture_keeps_identical_same_sku_lines_distinct() -> None:
     (shipment,) = sent.rows["shipment"]
     assert shipment["cases"] == 1.5
 
-    capture = observe_picks(JAN_CLOSE, sent, picked, {})
+    capture = observe_picks(JAN_CLOSE, sent, picked)
     assert capture.issues == ()
     assert {
         (item.stock_movement_id, item.line_id, item.milli_cases, item.shipment_id) for item in capture.fragments
     } == {(move["stock_movement_id"], move["ref_id"], 750, shipment["shipment_id"]) for move in picked}
-    assert capture == observe_picks(JAN_CLOSE, sent, picked[::-1], {})
+    assert capture == observe_picks(JAN_CLOSE, sent, picked[::-1])
 
 
 @pytest.mark.parametrize("reason", ["held_without_shipment", "opening_pick"])
@@ -272,7 +272,7 @@ def test_warehouse_capture_distinguishes_unbilled_picks_from_zero(reason: str) -
     (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], CODES, RATES)
     assert (invoice["cases_handled"], invoice["amount"]) == (0, 100)
 
-    capture = observe_picks(JAN_CLOSE, sent, [pick], {})
+    capture = observe_picks(JAN_CLOSE, sent, [pick])
     assert capture.fragments == () and capture.billed_cases == ()
     (issue,) = capture.issues
     assert (issue.kind, issue.stock_movement_id, issue.line_id, issue.dc_site_id, issue.milli_cases) == (
@@ -282,7 +282,7 @@ def test_warehouse_capture_distinguishes_unbilled_picks_from_zero(reason: str) -
         DC,
         3000,
     )
-    empty = observe_picks(JAN_CLOSE, sent, [], {})
+    empty = observe_picks(JAN_CLOSE, sent, [])
     assert empty.issues == () and empty.fragments == ()
 
 
@@ -299,11 +299,11 @@ def test_warehouse_capture_refuses_disputed_membership_without_changing_billing(
     (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], CODES, RATES)
     assert (invoice["cases_handled"], invoice["amount"]) == (1.5, 102.25)
 
-    capture = observe_picks(JAN_CLOSE, sent, picked, {})
+    capture = observe_picks(JAN_CLOSE, sent, picked)
     assert capture.fragments == () and capture.billed_cases == ((DC, 1500),)
     assert {issue.kind for issue in capture.issues} == {reason}
     assert sum(issue.milli_cases for issue in capture.issues) == 1500
-    assert capture == observe_picks(JAN_CLOSE, sent, picked[::-1], {})
+    assert capture == observe_picks(JAN_CLOSE, sent, picked[::-1])
 
 
 @pytest.mark.parametrize(
@@ -331,7 +331,7 @@ def test_warehouse_capture_refuses_disputed_fragments_without_changing_billing(
     (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], CODES, RATES)
     assert (invoice["cases_handled"], invoice["amount"]) == (basis, amount)
 
-    capture = observe_picks(JAN_CLOSE, sent, picked, {})
+    capture = observe_picks(JAN_CLOSE, sent, picked)
     assert capture.fragments == () and capture.billed_cases == ((DC, basis * 1000),)
     assert {issue.kind for issue in capture.issues} == issues
 
@@ -342,12 +342,12 @@ def test_warehouse_capture_reports_conflicting_shipment_rows_in_either_order() -
     sent = dispatch(JAN_CLOSE, state, warehouse_terms(), {-42: order(JAN_CLOSE)}, picked, ())
     first = sent.rows["shipment"][0]
     sent.rows["shipment"].append({**first, "dc_site_id": 22, "cases": 0.750})
-    capture = observe_picks(JAN_CLOSE, sent, picked, {})
+    capture = observe_picks(JAN_CLOSE, sent, picked)
     assert capture.fragments == ()
     assert capture.billed_cases == ((DC, 3000), (22, 750))
 
     sent.rows["shipment"].reverse()
-    assert capture == observe_picks(JAN_CLOSE, sent, picked, {})
+    assert capture == observe_picks(JAN_CLOSE, sent, picked)
     (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], {**CODES, 22: "DC-UNRATED"}, RATES)
     assert (invoice["cases_handled"], invoice["amount"]) == (3, 104.50)
 
@@ -370,7 +370,7 @@ def test_warehouse_capture_replays_pick_tail_and_keeps_carry_out_of_the_next_mon
     prefix_order = {**order(FEB_START), "sales_order_id": 10}
     first = dispatch(FEB_START, state, terms, {7: prefix_order}, [prefix_move], {-42})
     assert sum(row["cases"] for row in first.rows["shipment"]) == 0.750
-    first_capture = observe_picks(FEB_START, first, [prefix_move], {})
+    first_capture = observe_picks(FEB_START, first, [prefix_move])
     (first_fragment,) = first_capture.fragments
     assert (first_fragment.line_id, first_fragment.milli_cases) == (7, 750)
     assert first_fragment.shipment_id not in {shipment.shipment_id for shipment in road.shipments}
@@ -400,7 +400,9 @@ def test_warehouse_capture_replays_pick_tail_and_keeps_carry_out_of_the_next_mon
             2,
             103,
         )
-        capture = observe_picks(FEB_RETRY, later, retry, prefix)
+        coverage = WarehouseMonth.start(FEB_RETRY, CODES, prefix)
+        capture = observe_picks(FEB_RETRY, later, retry, coverage)
+        assert capture.missing_prefix == (FEB_START, FEB_START)
         assert capture.unobserved_prefix == ((DC, 750),)
         assert capture.billed_cases == ((DC, 1250),)
         (fragment,) = capture.fragments

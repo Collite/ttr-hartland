@@ -1,9 +1,9 @@
 """Observe the relationship between accepted picks and the shipments used for warehouse billing."""
 
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import NamedTuple
 
 from hartland_sim.loop.pricing import milli
@@ -39,7 +39,25 @@ class WarehousePicks:
     fragments: tuple[PickFragment, ...]
     issues: tuple[PickIssue, ...]
     billed_cases: tuple[tuple[int, int], ...]  # DC, milli-cases from the invoice input rows
-    unobserved_prefix: tuple[tuple[int, int], ...]  # DC, earlier billed milli-cases in the calendar month
+    unobserved_prefix: tuple[tuple[int, int], ...]  # DC, billed milli-cases before observation began
+    missing_prefix: tuple[date, date] | None = None  # inclusive first and last unobserved dates
+
+
+@dataclass(frozen=True, slots=True)
+class WarehouseMonth:
+    """Coverage and opening totals fixed when this loop first observes the month."""
+
+    month: date
+    missing_prefix: tuple[date, date] | None = None
+    opening_cases: tuple[tuple[int, int], ...] = ()
+
+    @classmethod
+    def start(cls, day: date, dcs: Collection[int], cases: Mapping[int, int]) -> "WarehouseMonth":
+        month = day.replace(day=1)
+        if day == month:
+            return cls(month)
+        opening = tuple(sorted((dc, cases.get(dc, 0)) for dc in set(dcs) | cases.keys()))
+        return cls(month, (month, day - timedelta(days=1)), opening)
 
 
 class _Load(NamedTuple):
@@ -124,7 +142,7 @@ def _issue_order(issue: PickIssue) -> tuple[str, int, int, int, int, int, int]:
 
 
 def observe_picks(
-    day: date, delivered: DeliveryDay, movements: Sequence[Row], prior_cases: Mapping[int, int]
+    day: date, delivered: DeliveryDay, movements: Sequence[Row], coverage: WarehouseMonth | None = None
 ) -> WarehousePicks:
     """Join by original line and DC using only this dispatch's new shipments and written picks."""
     issues: list[PickIssue] = []
@@ -169,5 +187,6 @@ def observe_picks(
         tuple(sorted(fragments)),
         tuple(sorted(issues, key=_issue_order)),
         tuple(sorted(billed.items())),
-        tuple(sorted((dc, cases) for dc, cases in prior_cases.items() if cases)),
+        coverage.opening_cases if coverage is not None else (),
+        coverage.missing_prefix if coverage is not None else None,
     )

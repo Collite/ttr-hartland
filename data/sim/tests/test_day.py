@@ -203,7 +203,8 @@ def test_delivery_captures_picks_before_monthly_billing_clears_the_prefix(openin
 
     capture = loop.today.warehouse_picks
     assert capture is not None
-    assert capture.unobserved_prefix == ((rated, 750),)
+    assert capture.missing_prefix == (date(2024, 1, 1), date(2024, 1, 30))
+    assert capture.unobserved_prefix == ((rated, 750), (unrated, 0))
     assert capture.billed_cases == ((rated, 1250), (unrated, 750))
     assert {(f.line_id, f.dc_site_id, f.milli_cases) for f in capture.fragments} == {
         (-42, rated, 1250),
