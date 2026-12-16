@@ -197,6 +197,23 @@ def pick_for_warehouse(day: date, line: int, qty: float, *, sku: int = 71, dc: i
     return movement(day, sku, dc, "pick", -qty, "sales_order_line", line)
 
 
+def test_dispatch_retains_new_cargo_and_status_alongside_existing_rows() -> None:
+    released = order(JAN_CLOSE)
+    held = {**released, "sales_order_id": 10, "order_no": "20240130-KA-2", "status": "held"}
+    state = DeliveryState()
+    picked = [pick_for_warehouse(JAN_CLOSE, line, 0.750) for line in (-42, 7)]
+    sent = dispatch(JAN_CLOSE, state, warehouse_terms(), {-42: released, 7: held}, picked, {7})
+
+    (shipment,) = sent.new_shipments
+    assert shipment.cargo == (PickedCargo(-42, 0.750, 5),)
+    assert sent.rows["shipment"] == [shipment.csv_row()]
+    assert sent.road_routes[0].shipments == (shipment,)
+    assert sent.unshipped_status == {7: "held"}
+    assert state.retry_headers == {7: held}
+    assert state.sequences == {10: 0}
+    assert sent.pending_lines == {-42, 7}
+
+
 def observe(day: date, delivered: DeliveryDay, picked: list[Row], prefix: dict[int, int]) -> "WarehousePicks":
     from hartland_sim.loop.warehouse import observe_picks
 
