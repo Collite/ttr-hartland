@@ -197,6 +197,9 @@
           },
           "docwh": {
             "type": "boolean"
+          },
+          "readonly": {
+            "type": "boolean"
           }
         }
       },

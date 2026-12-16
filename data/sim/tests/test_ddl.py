@@ -39,7 +39,7 @@ def test_the_tables_in_load_order(inventory: InventoryConfig, schema_sql: str) -
 
 def test_every_foreign_key_is_deferred(inventory: InventoryConfig, schema_sql: str) -> None:
     fks = re.findall(r"FOREIGN KEY .*$", schema_sql, re.M)
-    assert len(fks) == sum(len(table.fks) for table in inventory.tables) == 213
+    assert len(fks) == sum(len(table.fks) for table in inventory.tables) == 216
     assert all(fk.rstrip(",").endswith("DEFERRABLE INITIALLY DEFERRED") for fk in fks)
 
 
@@ -80,6 +80,8 @@ ANSWERS = {
     "replacement_shipment",
     "return_request",
 }
+RESTRICTED_COST = {"cost_pool", "cost_allocation"}
+
 # The tables the loader reads column by column: the sender, and the provenance `document_id`s.
 BY_COLUMN = {
     "document",
@@ -105,11 +107,11 @@ def test_the_docwh_loader_reads_no_answer(inventory: InventoryConfig) -> None:
     grants = render(inventory)["views/grants.sql"]
     whole, by_column = _docwh_grants(grants)
     hidden = {table.name for table in inventory.tables if not table.docwh}
-    assert hidden | {view.name for view in inventory.views if not view.docwh} == ANSWERS
-    assert not (whole | set(by_column)) & ANSWERS
+    assert hidden | {view.name for view in inventory.views if not view.docwh} == ANSWERS | RESTRICTED_COST
+    assert not (whole | set(by_column)) & (ANSWERS | RESTRICTED_COST)
     assert set(by_column) == BY_COLUMN
     everything = {table.name for table in inventory.tables} | {view.name for view in inventory.views}
-    assert whole == everything - ANSWERS - BY_COLUMN
+    assert whole == everything - ANSWERS - RESTRICTED_COST - BY_COLUMN
     for table, columns in by_column.items():
         refs = {column.name: column.ref for column in inventory.table(table).columns}
         assert [name for name in columns if refs[name] == "document.document_id"] == [], table
@@ -117,7 +119,11 @@ def test_the_docwh_loader_reads_no_answer(inventory: InventoryConfig) -> None:
             "sender_customer_id"
         }, table
     assert "sender_customer_id" not in by_column["document"]
-    assert "GRANT SELECT ON ALL TABLES IN SCHEMA hartland TO hartland_readonly;" in grants
+    readonly = set(re.findall(r"^GRANT SELECT ON hartland\.(\w+) TO hartland_readonly;$", grants, re.M))
+    assert readonly == everything - RESTRICTED_COST
+    revoked = set(re.findall(r"^REVOKE ALL ON hartland\.(\w+) FROM hartland_readonly;$", grants, re.M))
+    assert revoked == RESTRICTED_COST
+    assert "GRANT SELECT ON ALL TABLES IN SCHEMA hartland TO hartland_readonly;" not in grants
 
 
 def test_a_view_the_docwh_loader_reads_reads_no_answer(inventory: InventoryConfig) -> None:
@@ -155,7 +161,7 @@ def ddl_copy(tmp_path: Path) -> Path:
 
 def test_check_passes_on_the_committed_files(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["ddl", "--check"]) == 0
-    assert "data/ddl/ matches data/inventory.yaml (100 tables)" in capsys.readouterr().out
+    assert "data/ddl/ matches data/inventory.yaml (102 tables)" in capsys.readouterr().out
 
 
 def test_check_fails_naming_each_file_that_drifted(ddl_copy: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -199,3 +205,15 @@ def test_a_view_edit_is_drift_too(ddl_copy: Path, inventory: InventoryConfig) ->
     view = ddl_copy / "views" / "trade_spend.sql"
     view.write_text(view.read_text(encoding="utf-8") + "-- edited\n", encoding="utf-8")
     assert drift(inventory, ddl_copy) == ["data/ddl/schema.sql: differs from the render of data/inventory.yaml"]
+
+
+def test_exact_cost_keys_and_codes_are_in_postgres_ddl(schema_sql: str) -> None:
+    assert "CONSTRAINT cost_pool_pkey PRIMARY KEY (pool_id)" in schema_sql
+    assert "UNIQUE (source_kind, source_id, event_kind)" in schema_sql
+    assert "UNIQUE (reverses_pool_id)" in schema_sql
+    assert "FOREIGN KEY (reverses_pool_id) REFERENCES hartland.cost_pool (pool_id)" in schema_sql
+    assert "CONSTRAINT cost_allocation_pkey PRIMARY KEY (pool_id, sales_order_line_id)" in schema_sql
+    assert "CHECK (cost_kind IN ('delivery', 'warehouse', 'marketing'))" in schema_sql
+    assert "CHECK (source_kind IN ('route', 'dc_invoice', 'campaign_charge'))" in schema_sql
+    assert "CHECK (event_kind IN ('posting', 'reversal'))" in schema_sql
+    assert "CHECK (unallocated_reason IN ('zero_basis'))" in schema_sql

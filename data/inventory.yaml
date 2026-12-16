@@ -8,7 +8,7 @@
 # foreign key points to a lower one, or to its own table) · `writer` · `rows_expected` (03's figure) · `serves`
 # (stories S1–S6, demonstrations H-A…H-N) · `id_key` (the business key the id is hashed from, contracts §2; absent
 # when the primary key is the business key itself) · `indexes` (indexes.sql, applied after the load) · `unique` ·
-# `docwh: false` (an answer the DocWH is scored against: the hartland_docwh role gets no grant on it).
+# `docwh: false` (excluded from hartland_docwh) · `readonly: false` (excluded from hartland_readonly).
 # `id_key` names the parts of the business key, which need not be columns: a parent's own key (`customer`), a sequence
 # (`seq`). The generator passes them by these names (S1.1's `row_id(table, **key)`).
 # A column: `name` · `type` · `nullable` (false when absent; contracts §1's `null`, which YAML would read as a null
@@ -270,6 +270,20 @@ codes:
     closed: Uzavřeno
   receipt_condition: { ok: V pořádku, damaged: Poškozené, missing: Chybí }
   credit_note_status: { issued: Vystaven, paid: Proplacen }
+
+  cost_kind:
+    delivery: doprava
+    warehouse: skladování
+    marketing: marketing
+  cost_source_kind:
+    route: trasa
+    dc_invoice: faktura distribučního centra
+    campaign_charge: náklad kampaně
+  cost_event_kind:
+    posting: zaúčtování
+    reversal: storno
+  cost_unallocated_reason:
+    zero_basis: nulový základ
 
 tables:
   # ── reference ─────────────────────────────────────────────────────────────
@@ -2278,6 +2292,49 @@ tables:
     writer: daily
     rows_expected: 3000
     serves: [H-I]
+
+  # ── exact period costs ────────────────────────────────────────────────────
+  - name: cost_pool
+    group: finance
+    grain: one recognized cost posting or full reversal for a source occurrence
+    columns:
+      - { name: pool_id, type: bigint }
+      - { name: cost_kind, type: text, coded: cost_kind }
+      - { name: source_kind, type: text, coded: cost_source_kind }
+      - { name: source_id, type: bigint }
+      - { name: event_kind, type: text, coded: cost_event_kind }
+      - { name: source_month, type: date }
+      - { name: recognized_on, type: date }
+      - { name: available_on, type: date }
+      - { name: posted_halere, type: bigint }
+      - { name: unallocated_halere, type: bigint }
+      - { name: unallocated_reason, type: text, nullable: true, coded: cost_unallocated_reason }
+      - { name: reverses_pool_id, type: bigint, nullable: true, ref: cost_pool.pool_id }
+    pk: [pool_id]
+    id_key: [source_kind, source_id, event_kind]
+    unique: [[source_kind, source_id, event_kind], [reverses_pool_id]]
+    load_order: 1080
+    writer: month_end
+    rows_expected: 42568
+    serves: [H-L]
+    docwh: false
+    readonly: false
+
+  - name: cost_allocation
+    group: finance
+    grain: one nonzero cost share per pool and sales order line
+    columns:
+      - { name: pool_id, type: bigint, ref: cost_pool.pool_id }
+      - { name: sales_order_line_id, type: bigint, ref: sales_order_line.sales_order_line_id }
+      - { name: allocated_halere, type: bigint }
+    pk: [pool_id, sales_order_line_id]
+    indexes: [[sales_order_line_id]]
+    load_order: 1090
+    writer: month_end
+    rows_expected: 19500000
+    serves: [H-L]
+    docwh: false
+    readonly: false
 
 views:
   - name: sales_pl

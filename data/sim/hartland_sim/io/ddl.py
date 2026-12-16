@@ -6,8 +6,8 @@
   the views from `data/ddl/views/<name>.sql` — the materialized ones `WITH NO DATA`, refreshed by `load-world`.
 - **`indexes.sql`** — the inventory's indexes, applied after the load (G5 S5.1).
 - **`views/grants.sql`** — the roles' rights (contracts §8), applied by `load-world`: the owner role owns, the readonly
-  role reads everything, the DocWH loader reads no answer the pipeline is scored against (contracts §5): no table or
-  view marked `docwh: false` (the golden extractions, the complaints, the return family), and no column hidden from it
+  role reads tables enabled for `readonly` and all views. The DocWH loader reads no table or view marked
+  `docwh: false`, and no column hidden from it
   — `document.sender_customer_id` and every `document_id` that says which promotion, price list or SKU a document
   describes (`Column.hidden_from_docwh`). Postgres cannot revoke one column of a table-wide grant, so a table with a
   hidden column is granted column by column. The roles exist on the cluster (olymp); this file grants, never creates.
@@ -167,18 +167,25 @@ def _grants(inventory: InventoryConfig) -> str:
     whole += [view.name for view in inventory.views if view.docwh]
     hidden = [table.name for table in inventory.tables if not table.docwh]
     hidden += [view.name for view in inventory.views if not view.docwh]
+    readonly = [table.name for table in inventory.tables if table.readonly] + [view.name for view in inventory.views]
+    restricted = [table for table in inventory.tables if not table.readonly]
     lines = [
         _HEADER,
         f"-- The roles of contracts §8, applied by `load-world` as {OWNER}; they exist on the cluster.",
-        f"-- {DOCWH} reads no answer the DocWH is scored against (contracts §5): no grant on",
+        f"-- {DOCWH} has no grant on these answers or restricted inputs (contracts §1 and §5):",
         *_wrapped(hidden, "--   "),
         "-- and a table with a hidden column (a document's sender; a `document_id` saying which promotion, price list",
         "-- or SKU a document describes) is granted column by column, without it.",
         "",
         f"GRANT USAGE ON SCHEMA {schema} TO {READONLY}, {DOCWH};",
-        f"GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {READONLY};",
         f"REVOKE ALL ON ALL TABLES IN SCHEMA {schema} FROM {DOCWH};",
     ]
+    for table in restricted:
+        relation = f"{schema}.{table.name}"
+        columns = ", ".join(column.name for column in table.columns)
+        roles = READONLY if table.docwh else f"{READONLY}, {DOCWH}"
+        lines += [f"REVOKE ALL ON {relation} FROM {READONLY};", f"REVOKE ALL ({columns}) ON {relation} FROM {roles};"]
+    lines += [f"GRANT SELECT ON {schema}.{name} TO {READONLY};" for name in readonly]
     lines += [f"GRANT SELECT ON {schema}.{name} TO {DOCWH};" for name in whole]
     lines += by_column
     return "\n".join(lines) + "\n"
