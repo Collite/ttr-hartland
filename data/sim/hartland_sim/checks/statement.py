@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from string import ascii_letters, digits, punctuation
 from unicodedata import category, normalize
 
 _AMOUNT_KEYS = (
@@ -26,6 +27,9 @@ _AMOUNT_KEYS = (
     "financing_costs",
     "journal_net_pl",
 )
+_CZECH_LETTERS = "áčďéěíňóřšťúůýž"
+_LABEL_TEXT = frozenset(ascii_letters + _CZECH_LETTERS + _CZECH_LETTERS.upper() + digits)
+_LABEL_CHARACTERS = _LABEL_TEXT | frozenset(" " + punctuation + "„“‚‘’–—…−")
 _MARKDOWN_ESCAPES = str.maketrans({character: f"&#{ord(character)};" for character in "&<>|\\`*_[]!~"})
 
 
@@ -71,13 +75,22 @@ def _required_text(value: object, key: str) -> str:
 
 
 def _required_label(value: object, key: str) -> str:
-    if isinstance(value, str):
-        # Compare the same text we emit. Invisible formatting cannot distinguish Czech labels.
-        without_format_controls = "".join(character for character in value if category(character) != "Cf")
-        label = normalize("NFC", " ".join(without_format_controls.split()))
-        if any(category(character)[0] in "LNPS" for character in label):
-            return label
-    raise ValueError(f"{key} must be nonblank text")
+    """Normalize body and memo labels, then require visible Czech or ASCII label text.
+
+    Remove formatting controls, collapse whitespace to ASCII spaces and compose to NFC. Require at least one
+    Czech or basic Latin letter or ASCII digit. Other characters are limited to spaces, ASCII punctuation and the
+    typographic quotes, dashes, ellipsis and minus sign listed above. Apply this policy only to labels.
+    """
+    if not isinstance(value, str):
+        raise ValueError(f"{key} must be nonblank text")
+    without_format_controls = "".join(character for character in value if category(character) != "Cf")
+    label = normalize("NFC", " ".join(without_format_controls.split()))
+    if not any(character in _LABEL_TEXT for character in label):
+        raise ValueError(f"{key} must be nonblank text with a Czech or ASCII letter or digit")
+    for character in label:
+        if character not in _LABEL_CHARACTERS:
+            raise ValueError(f"{key} contains an unsupported label character U+{ord(character):04X}")
+    return label
 
 
 def _format_amount(amount: int, *, show_plus: bool = False) -> str:
