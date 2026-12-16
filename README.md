@@ -97,8 +97,9 @@ and its DDL exist today; each other folder arrives with the phase named above.
 
 The `cost_pool` and `cost_allocation` tables store signed integer haléře for exact cost postings, reversals and
 order-line shares. Only `hartland_owner` can use these raw tables among the Hartland roles. The simulator tests
-exercise an isolated CSV import backed by an independently approved register. `sales_pl` still uses the existing
-case rates to display costs. Ordinary builds do not write exact cost rows, and older builds keep their original
+exercise an isolated CSV import backed by an independently approved register. The importer checks signed register
+order and verifies per-line shares against the approved weights. `sales_pl` still uses the existing case rates
+to display costs. Ordinary builds do not write exact cost rows, and older builds keep their original
 inventory identity.
 
 ## How it is built

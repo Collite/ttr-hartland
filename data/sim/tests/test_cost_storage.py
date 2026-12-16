@@ -75,6 +75,8 @@ def fixture_snapshot(
     csv_events: list[dict[str, Any]] | None = None,
     empty: bool = False,
     change_manifest: Callable[[dict[str, Any]], None] | None = None,
+    change_register: Callable[[list[dict[str, Any]]], None] | None = None,
+    parents: frozenset[int] = frozenset({7, 42}),
 ) -> cost_storage.Expectation:
     root.mkdir(exist_ok=True)
     events = (register if csv_events is None else csv_events)[::-1]
@@ -84,7 +86,13 @@ def fixture_snapshot(
         for row in events
         for share in row["shares"][::-1]
     ]
-    register_bytes = json.dumps(register).encode()
+    ordered = [
+        row | {name: sorted(row[name], key=lambda line: line["sales_order_line_id"]) for name in ("basis", "shares")}
+        for row in sorted(register, key=lambda row: row["pool_id"])
+    ]
+    if change_register is not None:
+        change_register(ordered)
+    register_bytes = json.dumps(ordered).encode()
     files = {
         POOL: (csv_bytes(HEADER, pools), len(pools)),
         DETAIL: (csv_bytes(DETAIL_HEADER, allocations), len(allocations)),
@@ -112,7 +120,7 @@ def fixture_snapshot(
         available_through=AVAILABLE,
         manifest_sha256=sha256(payload).hexdigest(),
         register_sha256=sha256(register_bytes).hexdigest(),
-        parent_line_ids=frozenset({7, 42}),
+        parent_line_ids=parents,
         empty=empty,
     )
 
@@ -136,7 +144,11 @@ def test_exact_shares_and_corrections_survive_export_and_replay(tmp_path: Path) 
         5,
         5,
     )
+    pool_ids = [int(row["pool_id"]) for row in csv.DictReader(io.StringIO(writes[0][0].decode()))]
+    assert pool_ids != sorted(pool_ids)
     rows = list(csv.DictReader(io.StringIO(writes[0][1].decode())))
+    share_keys = [(int(row["pool_id"]), int(row["sales_order_line_id"])) for row in rows]
+    assert share_keys != sorted(share_keys)
     shares = {(int(row["pool_id"]), int(row["sales_order_line_id"])): int(row["allocated_halere"]) for row in rows}
     assert [shares.get((row["pool_id"], 7), 0) for row in (first, second)] == [1, 1]
     assert tuple(sum(amount for (_, line), amount in shares.items() if line == wanted) for wanted in (7, 42)) == (3, 1)
@@ -233,12 +245,17 @@ def test_rejects_early_duplicate_or_missing_reversal_and_identity_reuse(tmp_path
 
 def test_exact_bigint_edge_and_unrepresentable_reversal(tmp_path: Path) -> None:
     maximum = 2**63 - 1
-    first = event(100, maximum, {7: maximum})
-    reversal = event(100, -maximum, {7: -maximum}, event_kind="reversal", reverses_pool_id=first["pool_id"])
+    basis = [{"sales_order_line_id": 7, "weight": maximum}, {"sales_order_line_id": 42, "weight": 0}]
+    first = event(100, maximum, {7: maximum}, basis=basis)
+    reversal = event(
+        100, -maximum, {7: -maximum}, basis=basis, event_kind="reversal", reverses_pool_id=first["pool_id"]
+    )
     expected = fixture_snapshot(tmp_path, [first, reversal])
     receipt = cost_storage.accept_snapshot(tmp_path, expected, lambda p, a: None)
     assert (receipt.pool_rows, receipt.allocation_rows) == (2, 2)
-    impossible = event(100, -(2**63), {7: -(2**63)}, event_kind="reversal", reverses_pool_id=first["pool_id"])
+    impossible = event(
+        100, -(2**63), {7: -(2**63)}, basis=basis, event_kind="reversal", reverses_pool_id=first["pool_id"]
+    )
     with pytest.raises(ValueError, match="full reversal"):
         cost_storage.accept_snapshot(tmp_path, fixture_snapshot(tmp_path, [first, impossible]), never_write)
     with pytest.raises(ValueError, match="signed BIGINT"):
@@ -257,3 +274,44 @@ def test_same_day_replacement_cycle_is_rejected(tmp_path: Path) -> None:
     approved = fixture_snapshot(tmp_path, [first, second, first_reverse, second_reverse])
     with pytest.raises(ValueError, match="cyclic replacement"):
         cost_storage.accept_snapshot(tmp_path, approved, never_write)
+
+
+@pytest.mark.parametrize(
+    ("lower_line", "weights", "agreed_shares", "correct_shares"),
+    [(7, (2500, 2500), {42: 1}, {7: 1}), (7, (1, 3), {7: 1}, {42: 1}), (-7, (2500, 2500), {42: 1}, {-7: 1})],
+    ids=["approved-files-agree-on-wrong-tie", "unequal-remainders", "signed-line-id-tie"],
+)
+def test_rejects_agreed_but_wrong_weighted_shares(
+    tmp_path: Path,
+    lower_line: int,
+    weights: tuple[int, int],
+    agreed_shares: dict[int, int],
+    correct_shares: dict[int, int],
+) -> None:
+    lines = (lower_line, 42)
+    basis = [{"sales_order_line_id": line, "weight": weight} for line, weight in zip(lines, weights, strict=True)]
+    parents = frozenset(lines)
+    correct = fixture_snapshot(tmp_path, [event(100, 1, correct_shares, basis=basis)], parents=parents)
+    assert cost_storage.accept_snapshot(tmp_path, correct, lambda p, a: None).allocation_rows == 1
+    wrong = fixture_snapshot(tmp_path, [event(100, 1, agreed_shares, basis=basis)], parents=parents)
+    with pytest.raises(ValueError, match="weighted shares"):
+        cost_storage.accept_snapshot(tmp_path, wrong, never_write)
+
+
+@pytest.mark.parametrize("array", ["register", "basis", "shares"])
+def test_requires_signed_ascending_register_arrays(tmp_path: Path, array: str) -> None:
+    basis = [{"sales_order_line_id": line, "weight": 1} for line in (-7, 42)]
+    events = [event(source, 2, {-7: 1, 42: 1}, basis=basis) for source in (100, 101)]
+    parents = frozenset({-7, 42})
+    correct = fixture_snapshot(tmp_path, events, parents=parents)
+    assert cost_storage.accept_snapshot(tmp_path, correct, lambda p, a: None).allocation_rows == 4
+
+    def reverse_array(register: list[dict[str, Any]]) -> None:
+        if array == "register":
+            register.reverse()
+        else:
+            register[0][array].reverse()
+
+    unordered = fixture_snapshot(tmp_path, events, parents=parents, change_register=reverse_array)
+    with pytest.raises(ValueError, match=rf"{array}.*signed ascending"):
+        cost_storage.accept_snapshot(tmp_path, unordered, never_write)

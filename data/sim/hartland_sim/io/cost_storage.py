@@ -10,8 +10,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from hashlib import sha256
+from itertools import pairwise
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from hartland_sim.config import inventory
 from hartland_sim.ids import row_id
@@ -77,6 +78,13 @@ def _index[K, V](pairs: Iterable[tuple[K, V]], label: str) -> dict[K, V]:
         if key in result:
             raise ValueError(f"duplicate {label}: {key!r}")
         result[key] = value
+    return result
+
+
+def _ordered_index[V](pairs: Iterable[tuple[int, V]], label: str) -> dict[int, V]:
+    result = _index(pairs, label)
+    if any(first > second for first, second in pairwise(result)):
+        raise ValueError(f"{label} must be in signed ascending order")
     return result
 
 
@@ -149,9 +157,10 @@ def _pool(row: Mapping[str, object]) -> _Pool:
     )
 
 
-def _line_values(value: object, name: str) -> dict[int, int]:
-    rows = (_fields(item, ("sales_order_line_id", name), name) for item in _array(value, name))
-    return _index(
+def _line_values(value: object, array: Literal["basis", "shares"]) -> dict[int, int]:
+    name = "weight" if array == "basis" else "allocated_halere"
+    rows = (_fields(item, ("sales_order_line_id", name), array) for item in _array(value, array))
+    return _ordered_index(
         (
             (
                 _bigint(row["sales_order_line_id"], "sales_order_line_id"),
@@ -159,7 +168,7 @@ def _line_values(value: object, name: str) -> dict[int, int]:
             )
             for row in rows
         ),
-        f"line ID in {name}",
+        f"{array} line ID",
     )
 
 
@@ -170,22 +179,40 @@ def _event(value: object) -> _Event:
     return _Event(
         _pool(row),
         _nullable_id(row["replaces_pool_id"], "replaces_pool_id"),
-        _line_values(row["basis"], "weight"),
-        _line_values(row["shares"], "allocated_halere"),
+        _line_values(row["basis"], "basis"),
+        _line_values(row["shares"], "shares"),
     )
+
+
+def _weighted_shares(amount: int, basis: Mapping[int, int], total_weight: int) -> dict[int, int]:
+    """Apply the v1 remainder rule to the independently approved basis with exact integers."""
+    shares: dict[int, int] = {}
+    remainders: list[tuple[int, int]] = []
+    for line, weight in basis.items():
+        shares[line], remainder = divmod(amount * weight, total_weight)
+        remainders.append((line, remainder))
+    missing = amount - sum(shares.values())
+    if missing:
+        for line, _ in sorted(remainders, key=lambda entry: (-entry[1], entry[0]))[:missing]:
+            shares[line] += 1
+    return {line: share for line, share in shares.items() if share}
 
 
 def _posting(event: _Event) -> None:
     pool = event.pool
     if pool.reverses_pool_id is not None or pool.posted_halere < 0 or any(v <= 0 for v in event.shares.values()):
         raise ValueError(f"invalid posting {pool.pool_id}")
+    total_weight = sum(event.basis.values())
     unallocated: tuple[int, str | None]
-    if pool.posted_halere and not any(event.basis.values()):
+    if pool.posted_halere and not total_weight:
         unallocated = (pool.posted_halere, "zero_basis")
     else:
         unallocated = (0, None)
     if (pool.unallocated_halere, pool.unallocated_reason) != unallocated:
         raise ValueError(f"invalid unallocated cost in posting {pool.pool_id}")
+    if pool.posted_halere and total_weight:
+        if event.shares != _weighted_shares(pool.posted_halere, event.basis, total_weight):
+            raise ValueError(f"posting {pool.pool_id} differs from the exact weighted shares")
 
 
 def _reversal(event: _Event, original: _Event | None) -> None:
@@ -339,7 +366,7 @@ def accept_snapshot(
     pool_bytes = _read(root, _POOL, files[_POOL]["sha256"])
     share_bytes = _read(root, _ALLOCATION, files[_ALLOCATION]["sha256"])
     register = _array(_read_json(_read(root, _REGISTER, expected.register_sha256)), _REGISTER)
-    events = _index(((event.pool.pool_id, event) for event in map(_event, register)), "register pool ID")
+    events = _ordered_index(((event.pool.pool_id, event) for event in map(_event, register)), "register pool ID")
     if (not events) != expected.empty:
         raise ValueError("register does not match the independent empty assertion")
     for parent in expected.parent_line_ids:

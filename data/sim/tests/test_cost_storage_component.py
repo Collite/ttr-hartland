@@ -173,7 +173,7 @@ def _snapshot(
             )
         )
     cost_storage.export_rows(root, pools, allocations)
-    register_bytes = json.dumps(register, default=str).encode()
+    register_bytes = json.dumps(sorted(register, key=lambda event: event["pool_id"]), default=str).encode()
     (root / "register.json").write_bytes(register_bytes)
     names = ("cost_pool.csv", "cost_allocation.csv", "register.json")
     files = {
