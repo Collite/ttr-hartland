@@ -100,8 +100,9 @@ order-line shares. Only `hartland_owner` can use these raw tables among the Hart
 exercise an isolated CSV import backed by an independently approved register. The importer checks signed register
 order and verifies per-line shares against the approved weights. `sales_pl` still uses the existing case rates
 to display costs. Ordinary builds do not write exact cost rows, and older builds keep their original
-inventory identity. The day loop records accepted picks and their new shipment fragments in memory, including gaps
-in attribution and earlier billed volume without line evidence. Warehouse invoices still use the new shipment rows.
+inventory identity. The day loop records accepted picks and their new shipment fragments in memory. A mid-month
+restore reports the missing days and their opening billed totals, including zero, separately from later observations.
+Warehouse invoices still use the new shipment rows.
 
 ## How it is built
 
