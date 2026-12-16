@@ -3,12 +3,24 @@ from pathlib import Path
 
 import pytest
 
-from hartland_sim.config import Capacity
+from hartland_sim.config import Capacity, WorldConfig
+from hartland_sim.ids import row_id
 from hartland_sim.io.csv_writer import CsvWriter
 from hartland_sim.io.delivery_costs import DeliveryCosts
 from hartland_sim.loop import build, events
-from hartland_sim.loop.routes import DeliveryPoint, PickedCargo, RoadRoute, Shipment, render_route
+from hartland_sim.loop.dispatch import DayPlayback, play_day
+from hartland_sim.loop.routes import (
+    DeliveryPoint,
+    DeliveryState,
+    DeliveryTerms,
+    Fleet,
+    PickedCargo,
+    RoadRoute,
+    Shipment,
+    render_route,
+)
 from hartland_sim.loop.vrp import PlannedStop, RoutePlan, Vehicle
+from hartland_sim.loop.weather import Climate
 from hartland_sim.rng import using_master_seed
 
 DAY = date(2024, 1, 8)
@@ -67,8 +79,6 @@ def test_recovery_restores_preplay_rows_and_preserves_unrouted_shipments(tmp_pat
 def test_event_draw_rates_and_mix_on_ten_thousand_routes() -> None:
     from collections import Counter
 
-    from hartland_sim.config import WorldConfig
-
     policy = events.EventPolicy(WorldConfig.load().delivery, 6, 1, 0.6, 45, True)
     with using_master_seed(4237):
         base = Counter(event.kind for i in range(10_000) if (event := policy.draw(i, 20, monday=False, severe=False)))
@@ -85,8 +95,6 @@ def test_event_draw_rates_and_mix_on_ten_thousand_routes() -> None:
 
 def test_story_lateness_is_independent_of_incident_rate_and_disabled_in_null() -> None:
     from hartland_sim.config import StoriesConfig, WorldConfig
-    from hartland_sim.loop.routes import DeliveryTerms, Fleet
-    from hartland_sim.loop.weather import Climate
 
     route = road_route()
     terms = DeliveryTerms({}, {}, {}, Fleet({}), {}, {100: "SJC"}, {"DC-MODRICE": (6,)})
@@ -104,83 +112,238 @@ def test_story_lateness_is_independent_of_incident_rate_and_disabled_in_null() -
     assert (played.stops[0].arrival - played.stops[0].planned["planned_arrival"]).total_seconds() >= 45 * 60
 
 
-def dispatch_route(vehicle: Vehicle, first_shipment: int, cases: int = 20, *, departure: int = 300) -> RoadRoute:
-    depot = (50.0, 15.0)
-    venue = DeliveryPoint(first_shipment + 100, 11, depot, (None, None), 2)
-    shipment = Shipment(
-        first_shipment,
-        first_shipment + 200,
+def dispatch_shipment(shipment_id: int, cargo: tuple[PickedCargo, ...], day: date = DAY) -> Shipment:
+    venue = DeliveryPoint(shipment_id + 100, 11, (50.0, 15.0), (None, None), 2)
+    return Shipment(
+        shipment_id,
+        shipment_id + 200,
         venue,
-        DAY,
-        cases,
-        cases * 2,
-        (PickedCargo(first_shipment + 300, cases, 2),),
+        day,
+        sum(item.cases for item in cargo),
+        sum(item.cases * item.case_weight_kg for item in cargo),
+        cargo,
     )
-    sched = RoutePlan(vehicle.vehicle_id, (PlannedStop(first_shipment, departure, False),), 0)
-    rendered = render_route(DAY, 11, sched, vehicle, {first_shipment: shipment}, departure_minutes=departure)
-    return RoadRoute(rendered, vehicle, depot, (shipment,))
 
 
-@pytest.mark.parametrize("resolution", ["reroute", "swap_carrier", "next_day", "partial"])
-def test_dispatch_replaces_routes_or_resolves_refusal_through_frozen_fields(
-    resolution: str,
+def plan_dispatch_route(vehicle: Vehicle, shipments: tuple[Shipment, ...], *, departure: int = 300) -> RoadRoute:
+    depot = (50.0, 15.0)
+    stops = tuple(PlannedStop(shipment.shipment_id, departure + 2 * i, False) for i, shipment in enumerate(shipments))
+    plan = RoutePlan(vehicle.vehicle_id, stops, 0)
+    rendered = render_route(
+        shipments[0].planned_day,
+        11,
+        plan,
+        vehicle,
+        {shipment.shipment_id: shipment for shipment in shipments},
+        departure_minutes=departure,
+    )
+    return RoadRoute(rendered, vehicle, depot, shipments)
+
+
+def dispatch_route(vehicle: Vehicle, first_shipment: int, cases: int = 20, *, departure: int = 300) -> RoadRoute:
+    shipment = dispatch_shipment(first_shipment, (PickedCargo(first_shipment + 300, cases, 2),))
+    return plan_dispatch_route(vehicle, (shipment,), departure=departure)
+
+
+def play_dispatch(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from hartland_sim.config import WorldConfig
-    from hartland_sim.loop.dispatch import play_day
-    from hartland_sim.loop.routes import DeliveryState, DeliveryTerms, Fleet
-    from hartland_sim.loop.weather import Climate
-
-    vehicle, spare = (Vehicle(i, Capacity(120, 900), rate_base=100, carrier_id=i + 10) for i in (5, 6))
-    donor, receiver = dispatch_route(vehicle, 1), dispatch_route(spare, 2)
-    due = (donor, receiver) if resolution == "reroute" else (donor,)
-    available = (vehicle, spare) if resolution in ("reroute", "swap_carrier") else (vehicle,)
-    terms = DeliveryTerms({}, {}, {}, Fleet({11: available}), {})
+    due: tuple[RoadRoute, ...],
+    *,
+    day: date = DAY,
+    vehicles: tuple[Vehicle, ...] = (),
+    incident: tuple[RoadRoute, events.EventDraw] | None = None,
+) -> DayPlayback:
+    terms = DeliveryTerms({}, {}, {}, Fleet({11: vehicles}), {})
     policy = events.EventPolicy(WorldConfig.load().delivery, None, 1, 0.6, 45, True)
-    kind = "refused" if resolution == "partial" else "breakdown"
     monkeypatch.setattr(
         events.EventPolicy,
         "route_event",
-        lambda self, route, *_: (events.EventDraw(kind, 1, 25), 0) if route is donor else (None, 0),
+        lambda self, route, *_: (incident[1], 0) if incident is not None and route is incident[0] else (None, 0),
     )
     with using_master_seed(4237):
-        played = play_day(due, DAY, terms, policy, Climate.load(), lambda _: 488)
-    (case,) = played.rows["dispatch_case"]
-    (event,) = played.rows["delivery_event"]
+        return play_day(due, day, terms, policy, Climate.load(), lambda _: 488)
+
+
+def test_played_route_charges_keep_fractional_signed_ties_per_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    cargo = (PickedCargo(7, 1.250, 2), PickedCargo(-42, 0.750, 2), PickedCargo(-42, 0.500, 2))
+    vehicles = tuple(Vehicle(i, Capacity(120, 900), rate_base=0.01, carrier_id=6) for i in (5, 6))
+    due = tuple(
+        plan_dispatch_route(vehicle, (dispatch_shipment(i, items),))
+        for i, (vehicle, items) in enumerate(zip(vehicles, (cargo, cargo[::-1]), strict=True), start=1)
+    )
+    playback = play_dispatch(monkeypatch, due)
+    ids = {row_id("route", dc=11, day=DAY, vehicle=vehicle.vehicle_id, version=1) for vehicle in vehicles}
+
+    assert playback.payable == {ident: (6, 1) for ident in ids}
+    assert playback.actual_line_cents == {-42: 2, 7: 0}
+    assert set(playback.route_charges) == ids
+    for charge in playback.route_charges.values():
+        assert (charge.day, charge.carrier_id, charge.charge_halere) == (DAY, 6, 1)
+        assert charge.basis == ((-42, 1250), (7, 1250))
+        assert charge.shares == ((-42, 1),)
+    assert play_dispatch(monkeypatch, ()).route_charges == {}
+    assert set(playback.route_charges) == ids
+
+
+def test_played_empty_route_retains_charge_without_shares(monkeypatch: pytest.MonkeyPatch) -> None:
+    vehicle = Vehicle(5, Capacity(120, 900), rate_base=1, carrier_id=6)
+    plan = RoutePlan(vehicle.vehicle_id, (), 0)
+    route = RoadRoute(render_route(DAY, 11, plan, vehicle, {}), vehicle, (50.0, 15.0), ())
+    playback = play_dispatch(monkeypatch, (route,))
+    ident = row_id("route", dc=11, day=DAY, vehicle=5, version=1)
+
+    assert playback.payable == {ident: (6, 100)}
+    assert playback.actual_line_cents == {}
+    assert set(playback.route_charges) == {ident}
+    charge = playback.route_charges[ident]
+    assert (charge.day, charge.carrier_id, charge.charge_halere) == (DAY, 6, 100)
+    assert charge.basis == charge.shares == ()
+
+
+@pytest.mark.parametrize("resolution", ["reroute", "swap_carrier", "next_day"])
+def test_dispatch_replaces_routes_through_frozen_fields(
+    resolution: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    day = date(2024, 1, 31)
+    vehicle = Vehicle(5, Capacity(120, 900), rate_base=1, carrier_id=15)
+    spare = Vehicle(6, Capacity(120, 900), rate_base=100, carrier_id=16)
+    first = dispatch_shipment(1, (PickedCargo(-42, 0.750, 2),), day)
+    interrupted = dispatch_shipment(2, (PickedCargo(7, 1.750, 2),), day)
+    receiver = plan_dispatch_route(spare, (dispatch_shipment(3, (PickedCargo(303, 20, 2),), day),))
+    donor = plan_dispatch_route(vehicle, (first, interrupted))
+    due = (donor, receiver) if resolution == "reroute" else (donor,)
+    available = (vehicle,) if resolution == "next_day" else (vehicle, spare)
+    playback = play_dispatch(
+        monkeypatch,
+        due,
+        day=day,
+        vehicles=available,
+        incident=(donor, events.EventDraw("breakdown", 2, 25)),
+    )
+
+    (case,) = playback.rows["dispatch_case"]
+    (event,) = playback.rows["delivery_event"]
+    prefix = row_id("route", dc=11, day=day, vehicle=5, version=2)
+    old = row_id("route", dc=11, day=day, vehicle=5, version=1)
     assert case["resolution"] == resolution and case["dispatcher_employee_id"] == 488
-    assert event["kind"] == kind and case["delivery_event_id"] == event["delivery_event_id"]
-    outcomes = [patch for table, ident, patch in played.patches if table == "shipment" and ident == 1]
-    if resolution == "partial":
-        assert outcomes == [{"delivered_at": None, "status": "failed", "otif": False}]
-        assert not played.rows["route"]
-        return
-    assert any(patch.get("superseded_by_route_id") for table, _, patch in played.patches if table == "route")
-    current_stops = [stop for trip in played.played for stop in trip.stops]
+    assert event["kind"] == "breakdown" and case["delivery_event_id"] == event["delivery_event_id"]
+    assert event["route_id"] == prefix
+    route_patch = {
+        ident: patch for table, ident, patch in playback.patches if table == "route" and "actual_cost" in patch
+    }
+    assert route_patch[prefix] == {"actual_km": 0.0, "actual_cost": 1.0}
+    assert ("route", old, {"status": "superseded", "superseded_by_route_id": prefix}) in playback.patches
+    outcomes = [patch for table, ident, patch in playback.patches if table == "shipment" and ident == 2]
+    current_stops = [stop for trip in playback.played for stop in trip.stops]
     assert len({stop.shipment.shipment_id for stop in current_stops}) == len(current_stops)
     assert all(
-        trip.route.rows.route["route_id"] == stop.planned["route_id"] for trip in played.played for stop in trip.stops
+        trip.route.rows.route["route_id"] == stop.planned["route_id"] for trip in playback.played for stop in trip.stops
     )
+
+    payable = {prefix: (15, 100)}
+    daily_cents = {-42: 30, 7: 70}
     if resolution == "next_day":
-        assert [shipment.shipment_id for shipment in played.carried] == [1]
+        assert playback.carried == [interrupted]
         assert outcomes == [{"status": "rescheduled", "otif": None}]
-        state = DeliveryState()
-        state.carry(DAY, played.carried)
-        (carried,) = state.shipments[date(2024, 1, 9)]
-        assert carried.original_day == DAY and carried.shipment_id == 1
     else:
+        replacement = row_id("route", dc=11, day=day, vehicle=6, version=2 if resolution == "reroute" else 1)
+        payable[replacement] = (16, 10_000)
         assert outcomes[0]["status"] == "delivered"
         assert outcomes[0]["delivered_at"] >= case["closed_at"]
-        assert event["route_id"] in {route.rows.route["route_id"] for route in [trip.route for trip in played.played]}
+        if resolution == "reroute":
+            daily_cents.update({7: 875, 303: 9195})
+        else:
+            daily_cents[7] = 10_070
+    assert playback.payable == payable
+    assert playback.actual_line_cents == daily_cents
+
+    assert set(playback.route_charges) == set(payable)
+    charge = playback.route_charges[prefix]
+    assert (charge.day, charge.carrier_id, charge.charge_halere) == (day, 15, 100)
+    assert charge.basis == ((-42, 750), (7, 1750))
+    assert charge.shares == ((-42, 30), (7, 70))
+    if resolution == "next_day":
+        state = DeliveryState()
+        state.carry(day, playback.carried)
+        following_day = date(2024, 2, 1)
+        (carried,) = state.shipments[following_day]
+        assert (carried.original_day, carried.shipment_id) == (day, interrupted.shipment_id)
+        following = play_dispatch(monkeypatch, (plan_dispatch_route(spare, (carried,)),), day=following_day)
+        following_id = row_id("route", dc=11, day=following_day, vehicle=6, version=1)
+        assert set(following.route_charges) == {following_id}
+        next_charge = following.route_charges[following_id]
+        assert (next_charge.day, next_charge.carrier_id, next_charge.charge_halere) == (following_day, 16, 10_000)
+        assert next_charge.basis == ((7, 1750),)
+        assert next_charge.shares == ((7, 10_000),)
+    else:
+        resumed = playback.route_charges[replacement]
+        assert (resumed.day, resumed.carrier_id, resumed.charge_halere) == (day, 16, 10_000)
+        if resolution == "reroute":
+            assert resumed.basis == ((7, 1750), (303, 20_000))
+            assert resumed.shares == ((7, 805), (303, 9195))
+        else:
+            assert resumed.basis == ((7, 1750),)
+            assert resumed.shares == ((7, 10_000),)
+
+
+def test_no_show_captures_zero_against_interrupted_cargo(monkeypatch: pytest.MonkeyPatch) -> None:
+    vehicle = Vehicle(5, Capacity(120, 900), rate_base=1, carrier_id=15)
+    donor = dispatch_route(vehicle, 1)
+    playback = play_dispatch(
+        monkeypatch,
+        (donor,),
+        vehicles=(vehicle,),
+        incident=(donor, events.EventDraw("no_show", 1, 25)),
+    )
+    prefix = row_id("route", dc=11, day=DAY, vehicle=5, version=2)
+    assert donor.rows.route["planned_cost"] == 1
+    assert playback.carried == list(donor.shipments)
+    assert playback.payable == {prefix: (15, 0)}
+    assert playback.actual_line_cents == {301: 0}
+    assert set(playback.route_charges) == {prefix}
+    charge = playback.route_charges[prefix]
+    assert (charge.day, charge.carrier_id, charge.charge_halere) == (DAY, 15, 0)
+    assert charge.basis == ((301, 20_000),)
+    assert charge.shares == ()
+
+
+@pytest.mark.parametrize(("kind", "delivered"), [("refused", 0), ("short_picked", 1.250)])
+def test_partial_stop_retains_full_picked_charge_basis(
+    kind: str, delivered: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vehicle = Vehicle(5, Capacity(120, 900), rate_base=1, carrier_id=15)
+    donor = plan_dispatch_route(vehicle, (dispatch_shipment(1, (PickedCargo(301, 2.500, 2),)),))
+    playback = play_dispatch(monkeypatch, (donor,), incident=(donor, events.EventDraw(kind, 1, 25)))
+    (case,) = playback.rows["dispatch_case"]
+    (trip,) = playback.played
+    (stop,) = trip.stops
+    ident = row_id("route", dc=11, day=DAY, vehicle=5, version=1)
+    outcomes = [patch for table, key, patch in playback.patches if table == "shipment" and key == 1]
+
+    assert case["resolution"] == "partial" and case["dispatcher_employee_id"] == 488
+    assert stop.delivered_cases == delivered
+    assert outcomes == [
+        {
+            "delivered_at": stop.arrival if delivered else None,
+            "status": "partial" if delivered else "failed",
+            "otif": False,
+        }
+    ]
+    assert not playback.rows["route"]
+    assert playback.payable == {ident: (15, 100)}
+    assert playback.actual_line_cents == {301: 100}
+    assert set(playback.route_charges) == {ident}
+    charge = playback.route_charges[ident]
+    assert (charge.day, charge.carrier_id, charge.charge_halere) == (DAY, 15, 100)
+    assert charge.basis == ((301, 2500),)
+    assert charge.shares == ((301, 100),)
 
 
 @pytest.mark.parametrize("second_resolution", ["reroute", "swap_carrier"])
 def test_second_dispatch_preserves_per_shipment_handoff_times(
     second_resolution: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hartland_sim.config import WorldConfig
-    from hartland_sim.loop.dispatch import play_day
-    from hartland_sim.loop.routes import DeliveryTerms, Fleet
-    from hartland_sim.loop.weather import Climate
 
     a = Vehicle(5, Capacity(120, 900), carrier_id=15)
     b = Vehicle(6, Capacity(120, 900), carrier_id=16)
@@ -212,7 +375,6 @@ def test_second_dispatch_preserves_per_shipment_handoff_times(
 
 def test_carried_route_cost_keeps_previous_share_and_replaces_new_plan() -> None:
     from hartland_sim.loop.delivery_finance import replace_planned_costs
-    from hartland_sim.loop.routes import DeliveryState
 
     route = road_route()
     line, planned = next(iter(route.rows.line_cost_cents.items()))
@@ -227,7 +389,6 @@ def test_carried_route_cost_keeps_previous_share_and_replaces_new_plan() -> None
 def test_warehouse_invoices_use_synthetic_tariffs_only_at_month_close() -> None:
     from hartland_sim.config import WarehouseRate
     from hartland_sim.loop.delivery_finance import warehouse_day
-    from hartland_sim.loop.routes import DeliveryState
 
     state = DeliveryState()
     rates = {"DC-TEST": WarehouseRate(fixed_amount=100, rate_per_case=1.5)}
@@ -242,7 +403,6 @@ def test_warehouse_invoices_use_synthetic_tariffs_only_at_month_close() -> None:
 def test_warehouse_invoice_rounds_fractional_cases_to_even_halere() -> None:
     from hartland_sim.config import WarehouseRate
     from hartland_sim.loop.delivery_finance import warehouse_day
-    from hartland_sim.loop.routes import DeliveryState
 
     invoices = warehouse_day(
         DeliveryState(),
