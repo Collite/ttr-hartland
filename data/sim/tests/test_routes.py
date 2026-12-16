@@ -336,6 +336,22 @@ def test_warehouse_capture_refuses_disputed_fragments_without_changing_billing(
     assert {issue.kind for issue in capture.issues} == issues
 
 
+def test_warehouse_capture_reports_conflicting_shipment_rows_in_either_order() -> None:
+    picked = [pick_for_warehouse(JAN_CLOSE, -42, 3)]
+    state = DeliveryState()
+    sent = dispatch(JAN_CLOSE, state, warehouse_terms(), {-42: order(JAN_CLOSE)}, picked, ())
+    first = sent.rows["shipment"][0]
+    sent.rows["shipment"].append({**first, "dc_site_id": 22, "cases": 0.750})
+    capture = observe_picks(JAN_CLOSE, sent, picked, {})
+    assert capture.fragments == ()
+    assert capture.billed_cases == ((DC, 3000), (22, 750))
+
+    sent.rows["shipment"].reverse()
+    assert capture == observe_picks(JAN_CLOSE, sent, picked, {})
+    (invoice,) = warehouse_day(state, JAN_CLOSE, sent.rows["shipment"], {**CODES, 22: "DC-UNRATED"}, RATES)
+    assert (invoice["cases_handled"], invoice["amount"]) == (3, 104.50)
+
+
 def test_warehouse_capture_replays_pick_tail_and_keeps_carry_out_of_the_next_month() -> None:
     state = DeliveryState()
     world = World(JAN_CLOSE, stock={(71, DC): Stock(3)}, delivery=state)

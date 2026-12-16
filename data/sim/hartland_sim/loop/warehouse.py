@@ -53,16 +53,19 @@ def _shipment_loads(
 ) -> tuple[dict[int, list[_Load]], dict[int, int], set[int]]:
     billed_cases: Counter[int] = Counter()
     billed: dict[int, tuple[int, int]] = {}
+    rows = day.rows.get("shipment", ())
+    row_counts = Counter(row["shipment_id"] for row in rows)
     typed_counts = Counter(shipment.shipment_id for shipment in day.new_shipments)
-    disputed: set[int] = set()
-    for row in day.rows.get("shipment", ()):
+    duplicates = {ident for counts in (row_counts, typed_counts) for ident, count in counts.items() if count > 1}
+    disputed = set(duplicates)
+    for row in rows:
         shipment_id: int = row["shipment_id"]
         dc: int = row["dc_site_id"]
         qty = milli(row["cases"])
         billed_cases[dc] += qty
-        if shipment_id in billed:
-            disputed.add(shipment_id)
+        if shipment_id in duplicates:
             issues.append(PickIssue("duplicate_shipment", dc, qty, shipment_id=shipment_id))
+            continue
         billed[shipment_id] = (dc, qty)
         if shipment_id not in typed_counts:
             issues.append(PickIssue("missing_shipment", dc, qty, shipment_id=shipment_id))
@@ -76,9 +79,11 @@ def _shipment_loads(
         for line, cases in cargo.items():
             by_line[line].append(_Load(ident, dc, cases))
 
-        if typed_counts[ident] > 1:
-            kind = "duplicate_shipment"
-        elif billed.get(ident) != (dc, qty):
+        if ident in duplicates:
+            if ident not in row_counts:
+                issues.append(PickIssue("duplicate_shipment", dc, qty, shipment_id=ident))
+            continue
+        if billed.get(ident) != (dc, qty):
             kind = "shipment_row_mismatch"
         elif cargo.total() != qty or any(cases <= 0 for cases in cargo.values()):
             kind = "shipment_quantity_mismatch"
