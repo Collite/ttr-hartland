@@ -1,0 +1,144 @@
+"""Synthetic inputs for the standalone Czech statement formatter."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from html import unescape
+from typing import cast
+
+import pytest
+
+from hartland_sim.checks.statement import RevenueBridge, UnresolvedMemo, render_statement
+
+EXAMPLE = (
+    ("gross_revenue", "Hrubé tržby", 100_000),
+    ("discounts", "Objemové slevy a slevy za šíři sortimentu", -4_000),
+    ("sales_promotions", "Dohodnuté slevy, individuální ceny a retro bonusy", -4_000),
+    ("marketing_promotions", "Promoční slevy a zboží zdarma", -4_000),
+    ("net_revenue", "Čisté tržby / NNS", 88_000),
+    ("delivery_costs", "Distribuční náklady", -8_000),
+    ("customer_margin", "Zákaznická marže", 80_000),
+    ("cogs", "Náklady na prodané zboží", -30_000),
+    ("marketing_costs", "Marketingové náklady", -6_000),
+    ("product_margin", "Produktová marže", 44_000),
+    ("administration_costs", "Správní náklady", -2_500),
+    ("financing_costs", "Finanční náklady", -1_500),
+    ("journal_net_pl", "Čistý výsledek hospodaření", 31_199),
+)
+AMOUNTS = tuple((key, amount) for key, _, amount in EXAMPLE)
+LABELS = tuple((key, label) for key, label, _ in EXAMPLE)
+MEMO_LABEL = "Hrubé tržby včetně DPH"
+MEMO_REASON = "Chybí rozpis původních objednávek podle ceníku a sazby DPH."
+UNRESOLVED_MEMO = UnresolvedMemo(MEMO_REASON)
+BRIDGE = RevenueBridge(order_net=88_000, issued_net=80_199, journal_net=79_699)
+
+
+def _render(
+    *,
+    amounts: Iterable[tuple[str, int]] = AMOUNTS,
+    labels: Iterable[tuple[str, str]] = LABELS,
+    memo_label: str = MEMO_LABEL,
+    memo: int | UnresolvedMemo = UNRESOLVED_MEMO,
+    bridge: RevenueBridge = BRIDGE,
+    unallocated_cost: int = 500,
+) -> str:
+    return render_statement(
+        amounts=amounts,
+        labels=labels,
+        memo_label=memo_label,
+        memo=memo,
+        bridge=bridge,
+        unallocated_cost=unallocated_cost,
+    )
+
+
+def _body_cells(document: str) -> list[list[str]]:
+    table = document.split("\n## Výkaz\n\n", 1)[1].split("\n\n", 1)[0]
+    rows = []
+    for line in table.splitlines():
+        boundary_start, *cells, boundary_end = line.split("|")
+        assert boundary_start == boundary_end == ""
+        assert len(cells) == 4
+        rows.append([unescape(cell.strip()) for cell in cells])
+    return rows[2:]
+
+
+def _read_amount(text: str) -> int:
+    return int(text.replace(" ", "").replace("−", "-"))
+
+
+def test_all_thirteen_amounts_appear_in_twelve_body_rows() -> None:
+    document = _render()
+    assert "Částky jsou v haléřích." in document
+    rows = _body_cells(document)
+    assert len(rows) == 12
+    for row, (_, label, amount) in zip(rows[:10], EXAMPLE[:10], strict=True):
+        assert row[0] == label
+        assert _read_amount(row[1]) == amount
+        assert row[2:] == ["", ""]
+    assert rows[10][::2] == ["Správní náklady", "Finanční náklady"]
+    assert [_read_amount(cell) for cell in rows[10][1::2]] == [-2_500, -1_500]
+    assert rows[11] == ["Čistý výsledek hospodaření", "+31 199", "", ""]
+
+
+@pytest.mark.parametrize("amount, expected", [(-31_199, "−31 199"), (0, "0")])
+def test_journal_result_is_supplied_even_for_a_loss_or_zero(amount: int, expected: str) -> None:
+    document = _render(amounts=(*AMOUNTS[:-1], ("journal_net_pl", amount)))
+    assert _body_cells(document)[11][1] == expected
+
+
+@pytest.mark.parametrize(
+    "amounts, error",
+    [
+        (AMOUNTS[:-1], "missing amount key"),
+        ((*AMOUNTS, AMOUNTS[0]), "duplicate amount key"),
+        ((*AMOUNTS, ("extra", 42)), "unexpected amount key"),
+    ],
+)
+def test_amount_keys_are_exhaustive(amounts: tuple[tuple[str, int], ...], error: str) -> None:
+    with pytest.raises(ValueError, match=error):
+        _render(amounts=amounts)
+
+
+@pytest.mark.parametrize(
+    "labels, error",
+    [
+        (LABELS[:-1], "missing label key"),
+        ((*LABELS, LABELS[0]), "duplicate label key"),
+        ((*LABELS, ("extra", "Navíc")), "unexpected label key"),
+        ((("gross_revenue", " \t\n"), *LABELS[1:]), "gross_revenue.*nonblank"),
+        ((("gross_revenue", LABELS[1][1]), *LABELS[1:]), "distinct labels"),
+    ],
+)
+def test_labels_are_complete_and_identifiable(labels: tuple[tuple[str, str], ...], error: str) -> None:
+    with pytest.raises(ValueError, match=error):
+        _render(labels=labels)
+
+
+@pytest.mark.parametrize("value", [True, False, 4_000.0, "4000", None])
+def test_amounts_must_be_integers(value: object) -> None:
+    with pytest.raises(ValueError, match="gross_revenue.*integer"):
+        _render(amounts=(("gross_revenue", cast(int, value)), *AMOUNTS[1:]))
+
+
+@pytest.mark.parametrize("value", [True, 1.0, "0", None, UnresolvedMemo(" \n"), UnresolvedMemo(cast(str, 0))])
+def test_memo_requires_integer_or_explicit_valid_reason(value: object) -> None:
+    with pytest.raises(ValueError, match="memo"):
+        _render(memo=cast(int | UnresolvedMemo, value))
+
+
+def test_memo_label_must_be_nonblank() -> None:
+    with pytest.raises(ValueError, match="memo label.*nonblank"):
+        _render(memo_label="\u00a0")
+
+
+@pytest.mark.parametrize("field", ["order_net", "issued_net", "journal_net"])
+def test_bridge_amounts_must_be_integers(field: str) -> None:
+    values = {"order_net": 1, "issued_net": 2, "journal_net": 3, field: True}
+    with pytest.raises(ValueError, match=rf"{field}.*integer"):
+        _render(bridge=RevenueBridge(**values))
+
+
+def test_unallocated_cost_must_be_an_integer() -> None:
+    with pytest.raises(ValueError, match="unallocated_cost.*integer"):
+        _render(unallocated_cost=cast(int, 500.0))
