@@ -339,6 +339,8 @@ class DeliveryDay:
     initial_routed: int = 0
     initial_routed_cases: int = 0
     pending_lines: set[int] = field(default_factory=set)
+    new_shipments: list[Shipment] = field(default_factory=list)
+    unshipped_status: dict[int, str] = field(default_factory=dict)
 
 
 def _minute(clock: str | None) -> int | None:
@@ -419,6 +421,9 @@ def dispatch(
         made = make_shipments(
             header, point, cargo, terms.capacities[point.dc_site_id], picked_on=day, first_sequence=sequence + 1
         )
+        result.new_shipments.extend(made)
+        if not made:
+            result.unshipped_status.update((item.line_id, header["status"]) for item in cargo)
         state.sequences[order_id] = sequence + len(made)
         for shipment in made:
             state.shipments.setdefault(shipment.planned_day, []).append(shipment)

@@ -95,6 +95,10 @@ ttr-hartland/
 The generator's skeleton, the reference data (`data/reference/`, the catalogue included), `world.yaml`, the inventory
 and its DDL exist today; each other folder arrives with the phase named above.
 
+The day loop records accepted picks and their new shipment fragments in memory. A mid-month restore reports the
+missing days and their opening billed totals, including zero, separately from later observations. Warehouse invoices
+still use the new shipment rows.
+
 The `cost_pool` and `cost_allocation` tables store signed integer haléře for exact cost postings, reversals and
 order-line shares. Only `hartland_owner` can use these raw tables among the Hartland roles. The simulator tests
 exercise an isolated CSV import backed by an independently approved register. The importer checks signed register
