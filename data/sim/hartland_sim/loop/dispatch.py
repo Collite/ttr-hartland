@@ -9,7 +9,7 @@ from math import ceil
 from hartland_sim.ids import row_id
 from hartland_sim.loop.events import EventDraw, EventPolicy, PlayedRoute, play_route
 from hartland_sim.loop.pricing import halere
-from hartland_sim.loop.routes import DeliveryTerms, RoadRoute, Shipment, _minute, line_costs, render_route
+from hartland_sim.loop.routes import DeliveryTerms, RoadRoute, Shipment, _minute, line_cost_breakdown, render_route
 from hartland_sim.loop.vrp import Stop, Vehicle, plan_in_order, road_distances
 from hartland_sim.loop.weather import Climate
 from hartland_sim.setup.rows import Row, Tables, row, tables
@@ -17,6 +17,17 @@ from hartland_sim.setup.rows import Row, Tables, row, tables
 SHIFT_END = 18 * 60
 TRANSFER_SLACK = 90
 BLOCKED_ROUTE = frozenset({"breakdown", "no_show", "road_closure"})
+
+
+@dataclass(frozen=True, slots=True)
+class PlayedRouteCharge:
+    """One route version's charge with its picked milli-cases and nonzero shares in haléře."""
+
+    day: date
+    carrier_id: int
+    charge_halere: int
+    basis: tuple[tuple[int, int], ...]
+    shares: tuple[tuple[int, int], ...]
 
 
 @dataclass
@@ -27,6 +38,7 @@ class DayPlayback:
     played: list[PlayedRoute] = field(default_factory=list)
     actual_line_cents: defaultdict[int, int] = field(default_factory=lambda: defaultdict(int))
     payable: dict[int, tuple[int, int]] = field(default_factory=dict)
+    route_charges: dict[int, PlayedRouteCharge] = field(default_factory=dict)
 
 
 @dataclass
@@ -339,6 +351,13 @@ def _charge(result: DayPlayback, trip: Trip, played: PlayedRoute) -> None:
         extra = halere(trip.closed_case["extra_cost"]) + cents - halere(trip.original_cost)
         trip.closed_case["extra_cost"] = extra / 100
     cargo = [line for shipment in (*trip.route.shipments, *trip.interrupted) for line in shipment.cargo]
-    if cargo:
-        for line, share in line_costs(cargo, cents).items():
-            result.actual_line_cents[line] += share
+    basis, shares = line_cost_breakdown(cargo, cents)
+    result.route_charges[route_id] = PlayedRouteCharge(
+        day=trip.route.rows.route["day"],
+        carrier_id=vehicle.carrier_id,
+        charge_halere=cents,
+        basis=tuple(sorted(basis.items())),
+        shares=tuple(sorted((line, share) for line, share in shares.items() if share)),
+    )
+    for line, share in shares.items():
+        result.actual_line_cents[line] += share

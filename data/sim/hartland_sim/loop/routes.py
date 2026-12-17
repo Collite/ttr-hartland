@@ -179,6 +179,11 @@ class RoadRoute:
 
 
 def line_costs(cargo: Sequence[PickedCargo], cents: int) -> dict[int, int]:
+    return line_cost_breakdown(cargo, cents)[1]
+
+
+def line_cost_breakdown(cargo: Sequence[PickedCargo], cents: int) -> tuple[dict[int, int], dict[int, int]]:
+    """Return each line's picked milli-cases and its share, including zero shares."""
     by_line: defaultdict[int, int] = defaultdict(int)
     for item in cargo:
         by_line[item.line_id] += milli(item.cases)
@@ -191,7 +196,7 @@ def line_costs(cargo: Sequence[PickedCargo], cents: int) -> dict[int, int]:
     missing = cents - sum(costs.values())
     for line, _ in sorted(remainders, key=lambda entry: (-entry[1], entry[0]))[:missing]:
         costs[line] += 1
-    return costs
+    return by_line, costs
 
 
 def render_route(

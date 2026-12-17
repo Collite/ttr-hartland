@@ -100,7 +100,8 @@ order-line shares. Only `hartland_owner` can use these raw tables among the Hart
 exercise an isolated CSV import backed by an independently approved register. The importer checks signed register
 order and verifies per-line shares against the approved weights. `sales_pl` still uses the existing case rates
 to display costs. Ordinary builds do not write exact cost rows, and older builds keep their original
-inventory identity.
+inventory identity. Day playback keeps each played route's day, carrier, exact charge, picked milli-case
+basis and original line shares in memory before summing the day's costs.
 
 ## How it is built
 
