@@ -2,10 +2,11 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import NamedTuple
 
+from hartland_sim.dates import month_end
 from hartland_sim.loop.pricing import milli
 from hartland_sim.loop.routes import DeliveryDay
 from hartland_sim.setup.rows import Row
@@ -190,3 +191,89 @@ def observe_picks(
         coverage.opening_cases if coverage is not None else (),
         coverage.missing_prefix if coverage is not None else None,
     )
+
+
+class DatedFragment(NamedTuple):
+    day: date
+    stock_movement_id: int
+    shipment_id: int
+    line_id: int
+    sku_id: int
+    dc_site_id: int
+    milli_cases: int
+
+
+@dataclass(frozen=True, slots=True)
+class WarehouseDayEvidence:
+    picks: WarehousePicks
+    shipments: tuple[_Load, ...]
+    movement_keys: tuple[tuple[int, int], ...]  # movement ID, DC
+
+
+@dataclass(frozen=True, slots=True)
+class WarehouseBasis:
+    observed_dates: tuple[date, ...]
+    missing_dates: tuple[date, ...]
+    duplicate_dates: tuple[date, ...]
+    observed_cases: tuple[tuple[int, int], ...]
+    disputes: tuple[tuple[int, str], ...]
+
+
+def _repeated_at_dcs(keys: Sequence[tuple[int, int]]) -> set[int]:
+    counts = Counter(ident for ident, _ in keys)
+    return {dc for ident, dc in keys if counts[ident] > 1}
+
+
+@dataclass(slots=True)
+class WarehouseLedger:
+    """Keep immutable daily evidence and the candidate roster for one month in memory."""
+
+    coverage: WarehouseMonth
+    opening_cases: tuple[tuple[int, int], ...]
+    days: list[WarehouseDayEvidence] = field(default_factory=list)
+    roster: list[DatedFragment] = field(default_factory=list)
+
+    @classmethod
+    def start(cls, day: date, dcs: Collection[int], cases: Mapping[int, int]) -> "WarehouseLedger":
+        coverage = WarehouseMonth.start(day, dcs, cases)
+        opening = coverage.opening_cases if coverage.missing_prefix is not None else tuple(sorted(cases.items()))
+        return cls(coverage, opening)
+
+    def record_day(self, picks: WarehousePicks, shipments: Sequence[Row], movements: Sequence[Row]) -> None:
+        loads = tuple(_Load(row["shipment_id"], row["dc_site_id"], milli(row["cases"])) for row in shipments)
+        movement_keys = tuple((row["stock_movement_id"], row["dc_site_id"]) for row in movements)
+        self.days.append(WarehouseDayEvidence(picks, loads, movement_keys))
+        self.roster.extend(DatedFragment(picks.day, *fragment) for fragment in picks.fragments)
+
+    def basis(self) -> WarehouseBasis:
+        dates = Counter(evidence.picks.day for evidence in self.days)
+        month = self.coverage.month
+        missing = tuple(
+            day for offset in range(month_end(month).day) if (day := month + timedelta(days=offset)) not in dates
+        )
+        observed: Counter[int] = Counter()
+        disputes: set[tuple[int, str]] = set()
+        shipments: list[tuple[int, int]] = []
+        movements: list[tuple[int, int]] = []
+        for evidence in self.days:
+            row_cases: Counter[tuple[int, int]] = Counter()
+            fragment_cases: Counter[tuple[int, int]] = Counter()
+            for load in evidence.shipments:
+                row_cases[load.shipment_id, load.dc_site_id] += load.milli_cases
+                observed[load.dc_site_id] += load.milli_cases
+                shipments.append((load.shipment_id, load.dc_site_id))
+            for fragment in evidence.picks.fragments:
+                fragment_cases[fragment.shipment_id, fragment.dc_site_id] += fragment.milli_cases
+            for key in row_cases.keys() | fragment_cases.keys():
+                if row_cases.get(key) != fragment_cases.get(key):
+                    disputes.add((key[1], "shipment_basis_mismatch"))
+            movements.extend(evidence.movement_keys)
+        disputes.update((dc, "duplicate_shipment") for dc in _repeated_at_dcs(shipments))
+        disputes.update((dc, "duplicate_movement") for dc in _repeated_at_dcs(movements))
+        return WarehouseBasis(
+            tuple(sorted(dates)),
+            missing,
+            tuple(sorted(day for day, count in dates.items() if count > 1)),
+            tuple(sorted(observed.items())),
+            tuple(sorted(disputes)),
+        )

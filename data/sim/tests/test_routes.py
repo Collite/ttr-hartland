@@ -560,6 +560,20 @@ def test_warehouse_month_evidence_distinguishes_empty_dates_and_duplicate_keys(d
         assert month.days[0].shipments[0].milli_cases == 750
 
 
+def test_warehouse_month_evidence_checks_each_shipment_basis_at_unchanged_dc_total() -> None:
+    picked = [pick_for_warehouse(FEB_START, -42, 3)]
+    sent = dispatch(FEB_START, DeliveryState(), warehouse_terms(), {-42: order(FEB_START)}, picked, ())
+    evidence = observe_picks(FEB_START, sent, picked)
+    first, second = sent.rows["shipment"]
+    assert (first["cases"], second["cases"]) == (2, 1)
+    first["cases"], second["cases"] = 1, 2
+    month = warehouse.WarehouseLedger.start(FEB_START, CODES, {})
+    month.record_day(evidence, sent.rows["shipment"], picked)
+    basis = month.basis()
+    assert basis.observed_cases == ((DC, 3000),)
+    assert basis.disputes == ((DC, "shipment_basis_mismatch"),)
+
+
 @pytest.mark.parametrize("prefix", [None, 0, 750], ids=["uninterrupted", "restored-zero", "restored-positive"])
 def test_warehouse_close_keeps_restored_dates_totals_and_observed_suffix_separate(prefix: int | None) -> None:
     state = DeliveryState(warehouse_cases={} if prefix is None else {DC: prefix})
