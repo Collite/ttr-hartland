@@ -437,7 +437,7 @@ def close_warehouse(
     before = state.warehouse_cases.copy()
     bills = warehouse_day(state, day, shipments, codes, rates)
     ledger.record_invoices(day, before, bills, codes, rates)
-    return ledger.close(codes, rates)
+    return ledger.close(rates)
 
 
 @pytest.mark.parametrize("damage", ["swapped", "missing", "extra"])
@@ -485,7 +485,7 @@ def test_warehouse_close_requires_the_exact_dated_signed_roster(damage: str) -> 
         month.roster.pop()
     else:
         month.roster.append(a)
-    (disputed,) = month.close(CODES, RATES).dcs
+    (disputed,) = month.close(RATES).dcs
     assert disputed.invoice == verified.invoice
     assert disputed.fragments == expected
     assert disputed.verified_roster is None and "roster_mismatch" in disputed.disputes
@@ -520,7 +520,7 @@ def test_warehouse_close_keeps_actual_bills_but_refuses_bad_links(damage: str) -
     month = warehouse.WarehouseLedger.start(jan, codes, {})
     record_empty_warehouse_days(month, jan, FEB_START)
     month.record_invoices(JAN_CLOSE, {}, bills, codes, RATES)
-    result = {dc.dc_site_id: dc for dc in month.close(codes, RATES).dcs}
+    result = {dc.dc_site_id: dc for dc in month.close(RATES).dcs}
     for dc, evidence in result.items():
         matching = [bill for bill in bills if bill["dc_site_id"] == dc]
         assert [(bill.invoice_id, bill.amount_halere) for bill in evidence.bills] == [

@@ -174,6 +174,7 @@ class Today:
     carrier_route_charges: dict[int, dispatch.PlayedRouteCharge] = field(default_factory=dict)
     carrier_membership: carrier.CarrierMembership | None = None
     warehouse_picks: warehouse.WarehousePicks | None = None
+    warehouse_close: warehouse.WarehouseClose | None = None
 
 
 @dataclass
@@ -540,6 +541,10 @@ class Loop:
 
     def periods(self, day: date) -> None:
         self._finish_carrier_day_if_needed(day)
+        ledger = self._warehouse_month
+        if ledger is not None and day == month_end(ledger.coverage.month):
+            self.today.warehouse_close = ledger.close(self.config.delivery.warehouse_rates)
+            self._warehouse_month = None
         for _, hook in self.ends(day):
             hook(day)
 

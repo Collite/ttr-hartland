@@ -6,7 +6,7 @@ are the opening's moved to the days a case needs, so each case runs a few days, 
 from __future__ import annotations
 
 import csv
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -766,6 +766,7 @@ def test_warehouse_handoff_precedes_checkpoint_and_preserves_writer_and_resume(
         dc_codes={rated: "DC-TEST"},
     )
     snapshots: dict[date, warehouse.WarehouseClose] = {}
+    snapshots_before_hooks: dict[date, warehouse.WarehouseClose] = {}
     counters_at_checkpoint: dict[date, dict[int, int]] = {}
     worlds = {}
     emitted = {}
@@ -785,15 +786,21 @@ def test_warehouse_handoff_precedes_checkpoint_and_preserves_writer_and_resume(
         loop.today.picked_movements = [movement(day, sku, rated, "pick", -qty, "sales_order_line", line)]
 
     def spy_checkpoint(loop: Loop, day: date) -> None:
-        close = getattr(loop.today, "warehouse_close", None)
+        close = loop.today.warehouse_close
         if close is not None:
             snapshots[day] = close
+            assert loop._warehouse_month is None
         if day in (jan_close, feb_close):
             assert loop.world.delivery is not None
             counters_at_checkpoint[day] = loop.world.delivery.warehouse_cases.copy()
         checkpoint(loop, day)
         with pytest.raises(ValueError, match="weather has not run"):
             _ = loop.today
+
+    def spy_ends(loop: Loop, day: date) -> list[tuple[str, Callable[[date], object]]]:
+        if loop.today.warehouse_close is not None:
+            snapshots_before_hooks[day] = loop.today.warehouse_close
+        return ends(loop, day)
 
     def delivery_fixture(loop: Loop, day: date) -> None:
         if not (skip_final_delivery and day == jan_close):
@@ -806,41 +813,43 @@ def test_warehouse_handoff_precedes_checkpoint_and_preserves_writer_and_resume(
     def noop(*args: object) -> None:
         pass
 
-    checkpoint, delivery = Loop.checkpoint, Loop.delivery
-    for mode in ("control", "observed"):
+    checkpoint, delivery, ends = Loop.checkpoint, Loop.delivery, Loop.ends
+    close_views = {}
+    for mode in ("control", "observed", "boundary-restored"):
         run = tmp_path / mode
         world = _at(opening, jan - timedelta(days=1))
         world.delivery = DeliveryState()
+        if mode == "boundary-restored":
+            world = Checkpoint.of(world).restore()
+        snapshots.clear()
+        snapshots_before_hooks.clear()
         with monkeypatch.context() as patch:
             for step in ("acquisition", "placements", "demand", "field", "orders", "finance", "shops"):
                 patch.setattr(Loop, step, noop)
             patch.setattr(Loop, "supply", supply_fixture)
             patch.setattr(Loop, "delivery", delivery_fixture)
-            if mode == "observed":
+            if mode != "control":
                 patch.setattr(Loop, "checkpoint", spy_checkpoint)
+                patch.setattr(Loop, "ends", spy_ends)
             else:
                 patch.setattr(Loop, "periods", legacy_periods)
-                ledger = getattr(warehouse, "WarehouseLedger", None)
-                if ledger is not None:
-                    patch.setattr(ledger, "record_day", noop)
-                    patch.setattr(ledger, "record_invoices", noop)
+                patch.setattr(warehouse.WarehouseLedger, "record_day", noop)
+                patch.setattr(warehouse.WarehouseLedger, "record_invoices", noop)
             with CsvWriter(run) as writer, DeliveryCosts() as costs:
-                loop = Loop.of(
-                    world,
-                    config,
-                    STORIES,
-                    opening.portfolio.skus,
-                    Output(writer, jan),
-                    delivery_terms=terms,
-                    delivery_costs=costs,
-                )
+                loop = Loop.of(world, config, STORIES, opening.portfolio.skus, Output(writer, jan))
+                loop.delivery_terms = terms
+                loop.delivery_costs = costs
+                loop.delivery_events = EventPolicy(config.delivery, None, 1, 0, 0, False)
                 loop.until(feb_close)
                 assert costs.db is None
             assert loop.last_day_done == feb_close
         worlds[mode] = Checkpoint.of(world).restore()
         emitted[mode] = {path.name: path.read_bytes() for path in run.glob("*.csv")}
-    assert emitted["control"] == emitted["observed"]
-    assert worlds["control"] == worlds["observed"]
+        close_views[mode] = snapshots.copy()
+        assert snapshots_before_hooks == snapshots
+    assert emitted["control"] == emitted["observed"] == emitted["boundary-restored"]
+    assert worlds["control"] == worlds["observed"] == worlds["boundary-restored"]
+    assert close_views["observed"] == close_views["boundary-restored"]
     assert tuple(snapshots) == (jan_close, feb_close)
     january, february = snapshots[jan_close], snapshots[feb_close]
     assert (january.month, january.day, february.month, february.day) == (jan, jan_close, feb, feb_close)

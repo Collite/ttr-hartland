@@ -297,16 +297,17 @@ class WarehouseLedger:
 
     coverage: WarehouseMonth
     opening_cases: tuple[tuple[int, int], ...]
+    dc_codes: dict[int, str]
     days: list[WarehouseDayEvidence] = field(default_factory=list)
     roster: list[DatedFragment] = field(default_factory=list)
     _expected_bills: list[WarehouseInvoice] = field(default_factory=list, init=False)
     _bills: list[tuple[date, WarehouseInvoice]] = field(default_factory=list, init=False)
 
     @classmethod
-    def start(cls, day: date, dcs: Collection[int], cases: Mapping[int, int]) -> "WarehouseLedger":
-        coverage = WarehouseMonth.start(day, dcs, cases)
+    def start(cls, day: date, dc_codes: Mapping[int, str], cases: Mapping[int, int]) -> "WarehouseLedger":
+        coverage = WarehouseMonth.start(day, dc_codes, cases)
         opening = coverage.opening_cases if coverage.missing_prefix is not None else tuple(sorted(cases.items()))
-        return cls(coverage, opening)
+        return cls(coverage, opening, dict(dc_codes))
 
     def record_day(self, picks: WarehousePicks, shipments: Sequence[Row], movements: Sequence[Row]) -> None:
         loads = tuple(_Load(row["shipment_id"], row["dc_site_id"], milli(row["cases"])) for row in shipments)
@@ -322,6 +323,7 @@ class WarehouseLedger:
         dc_codes: Mapping[int, str],
         rates: Mapping[str, WarehouseRate],
     ) -> None:
+        self.dc_codes = dict(dc_codes)
         self._bills.extend((day, WarehouseInvoice.from_row(row)) for row in invoices)
         if day != month_end(day):
             return
@@ -379,9 +381,10 @@ class WarehouseLedger:
             tuple(sorted(disputes)),
         )
 
-    def close(self, dc_codes: Mapping[int, str], rates: Mapping[str, WarehouseRate]) -> WarehouseClose:
+    def close(self, rates: Mapping[str, WarehouseRate]) -> WarehouseClose:
         month = self.coverage.month
         day = month_end(month)
+        dc_codes = self.dc_codes
         basis = self.basis()
         fragments: defaultdict[int, list[DatedFragment]] = defaultdict(list)
         issues: defaultdict[int, list[tuple[date, PickIssue]]] = defaultdict(list)
