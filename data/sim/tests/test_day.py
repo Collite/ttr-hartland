@@ -6,6 +6,7 @@ are the opening's moved to the days a case needs, so each case runs a few days, 
 from __future__ import annotations
 
 import csv
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -18,15 +19,28 @@ from hartland_sim.ids import row_id
 from hartland_sim.io.csv_writer import CsvWriter
 from hartland_sim.io.delivery_costs import DeliveryCosts
 from hartland_sim.loop import day as day_loop
+from hartland_sim.loop import dispatch, payables
 from hartland_sim.loop.day import STEPS, Loop
-from hartland_sim.loop.events import EventPolicy
+from hartland_sim.loop.events import EventDraw, EventPolicy, PlayedRoute
+from hartland_sim.loop.finance import Patch
 from hartland_sim.loop.pricing import channel_list, standard_list
-from hartland_sim.loop.routes import DeliveryPoint, DeliveryState, DeliveryTerms, Fleet
+from hartland_sim.loop.routes import (
+    DeliveryPoint,
+    DeliveryState,
+    DeliveryTerms,
+    Fleet,
+    PickedCargo,
+    RoadRoute,
+    Shipment,
+    render_route,
+)
 from hartland_sim.loop.supply import PickLine, PickOrder, movement, pick_day
+from hartland_sim.loop.vrp import PlannedStop, RoutePlan, Vehicle
 from hartland_sim.loop.warehouse import WarehousePicks
 from hartland_sim.loop.warmup import Output
+from hartland_sim.setup.rows import Row
 from hartland_sim.setup.run import Setup
-from hartland_sim.world import Checkpoint, Duty, Stock, World
+from hartland_sim.world import BillingLine, Checkpoint, Duty, Purchase, PurchaseLine, Stock, World
 
 WORLD = WorldConfig.load()
 STORIES = StoriesConfig.load()
@@ -321,3 +335,400 @@ def test_restored_zero_warehouse_prefix_is_distinct_from_observed_empty_days(ope
         assert rollover.missing_prefix is None and rollover.unobserved_prefix == ()
         controls.append((observed[0].fragments, invoice))
     assert controls[0] == controls[1] == controls[2]
+
+
+class _CarrierCosts(DeliveryCosts):
+    """Record the existing patch calls without opening the delivery spool."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.recorded: list[Patch] = []
+
+    def __enter__(self) -> _CarrierCosts:
+        return self
+
+    def add(self, totals: Mapping[int, int]) -> None:
+        pass
+
+    def outcome(self, table: str, ident: int, values: Mapping[str, Any]) -> None:
+        self.recorded.append((table, ident, dict(values)))
+
+
+def _carrier_loop(opening: Setup, world: World, run: Path, costs: DeliveryCosts) -> tuple[Loop, CsvWriter]:
+    world.delivery = world.delivery if world.delivery is not None else DeliveryState()
+    world.carrier_suppliers = {15: 20, 16: 21, 17: 22}
+    loop, writer = _loop(opening, world, run)
+    loop.delivery_terms = DeliveryTerms({}, {}, {}, Fleet({}), {}, dc_codes={11: "DC-TEST"})
+    loop.delivery_costs = costs
+    loop.delivery_events = EventPolicy(WORLD.delivery, None, 1, 0, 0, False)
+    return loop, writer
+
+
+def _test_road_route(
+    day: date, vehicle: Vehicle, lines: tuple[tuple[int, float], ...], *, first_shipment: int = 1
+) -> RoadRoute:
+    depot = (50.0, 15.0)
+    shipments = {
+        index: Shipment(
+            index,
+            index + 100,
+            DeliveryPoint(index, 11, depot, (None, None), 2),
+            day,
+            cases,
+            cases * 2,
+            (PickedCargo(ident, cases, 2),),
+        )
+        for index, (ident, cases) in enumerate(lines, start=first_shipment)
+    }
+    plan = RoutePlan(vehicle.vehicle_id, tuple(PlannedStop(i, 300 + 2 * i, False) for i in shipments), 0)
+    return RoadRoute(render_route(day, 11, plan, vehicle, shipments), vehicle, depot, tuple(shipments.values()))
+
+
+def _carrier_playback(day: date, entries: tuple[tuple[int, int, int, int], ...]) -> dispatch.DayPlayback:
+    """Settle a small signed-key fixture while leaving the real day loop and A/P code in place."""
+    playback = dispatch.DayPlayback()
+    for route_id, carrier_id, cents, line_id in entries:
+        vehicle = Vehicle(abs(route_id), Capacity(120, 900), carrier_id=carrier_id)
+        route = _test_road_route(day, vehicle, ())
+        route.rows.route["route_id"] = route_id
+        playback.played.append(PlayedRoute(route, (), 0))
+        playback.payable[route_id] = (carrier_id, cents)
+        playback.route_charges[route_id] = dispatch.PlayedRouteCharge(
+            day, carrier_id, cents, ((line_id, 1000),), ((line_id, cents),) if cents else ()
+        )
+    return playback
+
+
+def _carrier_day(loop: Loop, day: date, monkeypatch: pytest.MonkeyPatch, playback: dispatch.DayPlayback) -> None:
+    monkeypatch.setattr(dispatch, "play_day", lambda *_: playback)
+    loop.weather(day)
+    loop.delivery(day)
+    loop.finance(day)
+
+
+def _carrier_membership(loop: Loop) -> Any:
+    result = getattr(loop.today, "carrier_membership", None)
+    assert result is not None, "carrier membership observation is missing"
+    return result
+
+
+def test_carrier_membership_matches_open_charges_sunday_close_and_payment(
+    opening: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, close, payment = date(2024, 3, 1), date(2024, 3, 31), date(2024, 4, 30)
+    world = _at(opening, first - timedelta(days=1))
+    factory = row_id("legal_entity", code="HKO")
+    world.factory_suppliers[factory] = 10
+    world.purchase_orders[101] = Purchase("PO-101", "HKO", 1, first, close, (PurchaseLine(1, "SKU", 1, 100),), True)
+    with _CarrierCosts() as costs:
+        loop, writer = _carrier_loop(opening, world, tmp_path, costs)
+        loop.sku_vats[1] = 1200
+        with writer:
+            played = _carrier_playback(first, ((9, 15, 1, 3), (-8, 15, 1, 4), (7, 15, 1, 5), (10, 16, 0, 6)))
+            _carrier_day(loop, first, monkeypatch, played)
+            observed = _carrier_membership(loop)
+            assert observed.complete and not observed.closed
+            assert [(b.carrier_id, b.expected_halere, b.observed_halere) for b in observed.batches] == [
+                (15, 3, 3),
+                (16, 0, 0),
+            ]
+            assert world.carrier_accruals == {15: 3, 16: 0}
+            loop.checkpoint(first)
+            day = first + timedelta(days=1)
+            while day < close:
+                _carrier_day(loop, day, monkeypatch, _carrier_playback(day, ()))
+                loop.checkpoint(day)
+                day += timedelta(days=1)
+            monkeypatch.setattr(dispatch, "play_day", lambda *_: _carrier_playback(close, ()))
+            loop.weather(close)
+            loop.delivery(close)
+            loop.today.receipts["goods_receipt"] = [
+                {"goods_receipt_id": 101, "purchase_order_id": 101, "inbound_transport_id": 1}
+            ]
+            loop.today.receipts["goods_receipt_line"] = [{"goods_receipt_id": 101, "sku_id": 1, "qty_cases": 1}]
+            loop.today.receipts["inbound_transport"] = [{"inbound_transport_id": 1, "cost": 30.01}]
+            loop.today.freight_cases[1] = 1
+            loop.finance(close)
+            result = _carrier_membership(loop)
+            assert result.complete and result.closed
+            assert result.missing_delivery_days == result.missing_finance_days == ()
+            assert [tuple(ident for ident, _ in batch.members) for batch in result.batches] == [(-8, 7, 9), (10,)]
+            assert [batch.verified_invoice_id for batch in result.batches] == [
+                row_id("ap_invoice", supplier=supplier, ref_kind="route_batch", ref_id=carrier, issued_on=close)
+                for carrier, supplier in ((15, 20), (16, 21))
+            ]
+            assert world.carrier_accruals == {}
+            loop.checkpoint(close)
+            _carrier_day(loop, payment, monkeypatch, _carrier_playback(payment, ()))
+            assert _carrier_membership(loop).batches == ()
+            assert world.supplier_payments_due == {}
+            assert costs.db is None
+            assert len(costs.recorded) == 3
+    rows = _rows(tmp_path, "ap_invoice")
+    assert [(r["ref_kind"], r["ref_id"], r["net_amount"], r["vat_amount"]) for r in rows] == [
+        ("purchase_order", "101", "130.01", "18.30"),
+        ("route_batch", "15", "0.03", "0.01"),
+        ("route_batch", "16", "0.00", "0.00"),
+    ]
+    assert all(r["paid_on"] == "" and r["due_on"] == payment.isoformat() for r in rows)
+    assert costs.recorded == [("ap_invoice", int(r["ap_invoice_id"]), {"paid_on": payment}) for r in rows]
+
+
+@pytest.mark.parametrize("resolution", ["reroute", "swap_carrier", "next_day"])
+def test_carrier_membership_retains_only_played_versions_across_months(
+    opening: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resolution: str
+) -> None:
+    close, following = date(2024, 1, 31), date(2024, 2, 1)
+    donor_vehicle = Vehicle(5, Capacity(120, 900), rate_base=1, carrier_id=15)
+    spare = Vehicle(6, Capacity(120, 900), rate_base=100, carrier_id=16)
+    donor = _test_road_route(close, donor_vehicle, ((-42, 0.750), (7, 1.750)))
+    receiver = _test_road_route(close, spare, ((303, 20),), first_shipment=3)
+    due = (donor, receiver) if resolution == "reroute" else (donor,)
+    available = (donor_vehicle,) if resolution == "next_day" else (donor_vehicle, spare)
+    monkeypatch.setattr(
+        EventPolicy,
+        "route_event",
+        lambda self, route, *_: (EventDraw("breakdown", 2, 25), 0) if route is donor else (None, 0),
+    )
+    monkeypatch.setattr(Loop, "_dispatcher", lambda *_: 488)
+    world = _at(opening, close - timedelta(days=1))
+    with _CarrierCosts() as costs:
+        loop, writer = _carrier_loop(opening, world, tmp_path, costs)
+        assert loop.delivery_terms is not None and world.delivery is not None
+        loop.delivery_terms = replace(loop.delivery_terms, fleet=Fleet({11: available}), depots={11: donor.depot})
+        loop.config = replace(loop.config, finance=replace(loop.config.finance, return_line_share=0))
+        buyer = next(customer.customer_id for customer in world.customers.values() if customer.channel == "web")
+        world.billing_lines.update(
+            {
+                ident: BillingLine(ident, 1, buyer, qty, 100, 1200, 1, "OBJ-1", 1)
+                for ident, qty in ((-42, 750), (7, 1750), (303, 20_000))
+            }
+        )
+        world.delivery.road_routes[close] = list(due)
+        with writer:
+            loop.weather(close)
+            loop.delivery(close)
+            loop.finance(close)
+            closed = _carrier_membership(loop)
+            prefix = row_id("route", dc=11, day=close, vehicle=5, version=2)
+            assert dict(closed.batches[0].members) == {
+                prefix: dispatch.PlayedRouteCharge(close, 15, 100, ((-42, 750), (7, 1750)), ((-42, 30), (7, 70)))
+            }
+            assert closed.batches[0].expected_halere == 100
+            if resolution == "next_day":
+                assert len(closed.batches) == 1
+                (planned,) = world.delivery.road_routes[following]
+                (carried,) = planned.shipments
+                plan = RoutePlan(6, (PlannedStop(carried.shipment_id, 302, False),), 0)
+                rendered = render_route(following, 11, plan, spare, {carried.shipment_id: carried})
+                world.delivery.road_routes[following] = [RoadRoute(rendered, spare, donor.depot, (carried,))]
+                assert carried.original_day == close and carried.cargo[0].line_id == 7
+            else:
+                version = 2 if resolution == "reroute" else 1
+                replacement = row_id("route", dc=11, day=close, vehicle=6, version=version)
+                assert [(ident, charge.charge_halere) for ident, charge in closed.batches[1].members] == [
+                    (replacement, 10_000)
+                ]
+            loop.checkpoint(close)
+            if resolution == "next_day":
+                loop.weather(following)
+                loop.delivery(following)
+                loop.finance(following)
+                loop.checkpoint(following)
+                day = following + timedelta(days=1)
+                feb_close = date(2024, 2, 29)
+                while day <= feb_close:
+                    _carrier_day(loop, day, monkeypatch, _carrier_playback(day, ()))
+                    final = _carrier_membership(loop)
+                    loop.checkpoint(day)
+                    day += timedelta(days=1)
+                assert final.complete and final.closed
+                (batch,) = final.batches
+                assert batch.carrier_id == 16 and batch.expected_halere == 10_000
+                assert batch.members == (
+                    (
+                        row_id("route", dc=11, day=following, vehicle=6, version=1),
+                        dispatch.PlayedRouteCharge(following, 16, 10_000, ((7, 1750),), ((7, 10_000),)),
+                    ),
+                )
+
+
+@pytest.mark.parametrize("fault", ["missing", "extra", "duplicate", "supplier", "date", "id", "net", "vat"])
+def test_carrier_membership_disputes_invoices_with_wrong_keys_or_amounts(
+    opening: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    day = date(2024, 1, 31)
+    world = _at(opening, day - timedelta(days=1))
+    original_ap = payables.ap_day
+
+    def corrupt(*args: Any) -> None:
+        original_ap(*args)
+        invoices: list[Row] = args[-2]["ap_invoice"]
+        (invoice,) = invoices
+        if fault == "missing":
+            invoices.clear()
+        elif fault == "extra":
+            invoices.append({**invoice, "ref_id": 16})
+        elif fault == "duplicate":
+            invoices.append(invoice.copy())
+        else:
+            key, wrong = {
+                "supplier": ("supplier_id", 21),
+                "date": ("issued_on", day - timedelta(days=1)),
+                "id": ("ap_invoice_id", 4),
+                "net": ("net_amount", 2.01),
+                "vat": ("vat_amount", 0.41),
+            }[fault]
+            invoice[key] = wrong
+
+    monkeypatch.setattr(payables, "ap_day", corrupt)
+    with _CarrierCosts() as costs:
+        loop, writer = _carrier_loop(opening, world, tmp_path, costs)
+        with writer:
+            _carrier_day(loop, day, monkeypatch, _carrier_playback(day, ((-8, 15, 100, 4), (7, 15, 100, 5))))
+            result = _carrier_membership(loop)
+    assert not result.complete and result.closed
+    codes = {code for _, code in result.invoice_issues}
+    expected = {"missing": "missing_invoice", "extra": "extra_invoice", "duplicate": "duplicate_invoice"}
+    assert expected.get(fault, f"wrong_{fault}") in codes
+    assert all(batch.verified_invoice_id is None for batch in result.batches)
+    assert world.carrier_accruals == {}
+
+
+@pytest.mark.parametrize("fault", ["changed", "missing_zero", "duplicate", "wrong_payable", "extra"])
+def test_carrier_membership_disputes_route_records_by_signed_key(
+    opening: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    day = date(2024, 1, 31)
+    world = _at(opening, day - timedelta(days=1))
+    playback = _carrier_playback(day, ((-8, 15, 100, 4), (7, 15, 100, 5), (9, 16, 0, 6)))
+    if fault == "duplicate":
+        playback.played.append(playback.played[0])
+    if fault == "extra":
+        playback.route_charges[10] = playback.route_charges[9]
+    monkeypatch.setattr(dispatch, "play_day", lambda *_: playback)
+    with _CarrierCosts() as costs:
+        loop, writer = _carrier_loop(opening, world, tmp_path, costs)
+        with writer:
+            loop.weather(day)
+            loop.delivery(day)
+            if fault == "changed":
+                playback.route_charges[-8], playback.route_charges[7] = (
+                    playback.route_charges[7],
+                    playback.route_charges[-8],
+                )
+            elif fault == "missing_zero":
+                del playback.route_charges[9]
+            elif fault == "wrong_payable":
+                playback.payable[-8] = (16, 100)
+            loop.finance(day)
+            result = _carrier_membership(loop)
+    disputed = {ident for ident, _ in result.route_issues}
+    assert (
+        disputed
+        == {"changed": {-8, 7}, "missing_zero": {9}, "duplicate": {-8}, "wrong_payable": {-8}, "extra": {10}}[fault]
+    )
+    assert not result.complete
+    assert not disputed.intersection(ident for batch in result.batches for ident, _ in batch.members)
+    assert all(batch.verified_invoice_id is None for batch in result.batches)
+    if fault == "changed":
+        carrier = next(row for row in _rows(tmp_path, "ap_invoice") if row["ref_id"] == "15")
+        assert (carrier["net_amount"], carrier["vat_amount"]) == ("2.00", "0.42")
+
+
+@pytest.mark.parametrize("skipped", ["delivery", "finance", "finance_zero"])
+def test_carrier_membership_reports_partial_close_when_a_step_is_missing(
+    opening: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skipped: str
+) -> None:
+    first, close, next_close = date(2024, 1, 1), date(2024, 1, 31), date(2024, 2, 29)
+    world = _at(opening, first - timedelta(days=1))
+    opening_entries = ((9, 16, 0, 6),) if skipped == "finance_zero" else ((-8, 15, 4000, 4), (9, 16, 0, 6))
+    inherited = {carrier: cents for _, carrier, cents, _ in opening_entries} if skipped != "delivery" else {}
+    with _CarrierCosts() as costs:
+        loop, writer = _carrier_loop(opening, world, tmp_path, costs)
+        with writer:
+            day = first
+            while day < close:
+                entries = opening_entries if day == first else ()
+                _carrier_day(loop, day, monkeypatch, _carrier_playback(day, entries))
+                loop.checkpoint(day)
+                day += timedelta(days=1)
+            monkeypatch.setattr(dispatch, "play_day", lambda *_: _carrier_playback(close, ((7, 16, 100, 5),)))
+            loop.weather(close)
+            if skipped == "delivery":
+                loop.finance(close)
+            else:
+                loop.delivery(close)
+            loop.periods(close)
+            result = _carrier_membership(loop)
+            assert result.closed and not result.complete
+            assert result.missing_delivery_days == ((close,) if skipped == "delivery" else ())
+            assert result.missing_finance_days == ((close,) if skipped != "delivery" else ())
+            assert all(batch.verified_invoice_id is None for batch in result.batches)
+            assert world.carrier_accruals == inherited
+            loop.checkpoint(close)
+            day = close + timedelta(days=1)
+            _carrier_day(loop, day, monkeypatch, _carrier_playback(day, ((17, 16, 200, 8),)))
+            new = _carrier_membership(loop)
+            assert new.opening_totals == tuple(inherited.items())
+            assert new.complete is (not inherited)
+            assert [ident for batch in new.batches for ident, _ in batch.members] == [17]
+            loop.checkpoint(day)
+            day += timedelta(days=1)
+            while day <= next_close:
+                _carrier_day(loop, day, monkeypatch, _carrier_playback(day, ()))
+                next_batch = _carrier_membership(loop)
+                loop.checkpoint(day)
+                day += timedelta(days=1)
+            assert next_batch.closed and next_batch.complete is (not inherited)
+    rows = _rows(tmp_path, "ap_invoice")
+    january = [("15", "40.00", "8.40"), ("16", "0.00", "0.00")] if skipped == "delivery" else []
+    february = [("15", "40.00", "8.40")] if skipped == "finance" else []
+    assert [(r["ref_id"], r["net_amount"], r["vat_amount"]) for r in rows] == january + february + [
+        ("16", "2.00", "0.42")
+    ]
+
+
+@pytest.mark.parametrize("prefix", [0, 4000])
+def test_carrier_membership_replay_keeps_unknown_prefix_and_zero_key_separate(
+    opening: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: int
+) -> None:
+    first, suffix, close = date(2024, 2, 1), date(2024, 2, 2), date(2024, 2, 29)
+    original = _at(opening, first - timedelta(days=1))
+    start = Checkpoint.of(original)
+    results = []
+    for mode in ("continuous", "start_replay", "mid_month"):
+        restored = original if mode == "continuous" else start.restore()
+        run = tmp_path / mode
+        with _CarrierCosts() as costs:
+            loop, writer = _carrier_loop(opening, restored, run, costs)
+            with writer:
+                _carrier_day(loop, first, monkeypatch, _carrier_playback(first, ((-8, 15, prefix, 4),)))
+                loop.checkpoint(first)
+            if mode == "mid_month":
+                restored = Checkpoint.of(restored).restore()
+                loop, writer = _carrier_loop(opening, restored, run, costs)
+            with writer:
+                day = suffix
+                while day <= close:
+                    entries = ((7, 15, 6000, 5),) if day == suffix else ()
+                    _carrier_day(loop, day, monkeypatch, _carrier_playback(day, entries))
+                    result = _carrier_membership(loop)
+                    loop.checkpoint(day)
+                    day += timedelta(days=1)
+        results.append(result)
+        row = _rows(run, "ap_invoice")[0]
+        total = 6000 + prefix
+        assert (row["net_amount"], row["vat_amount"], row["due_on"]) == (
+            f"{total / 100:.2f}",
+            f"{total * 21 / 10_000:.2f}",
+            "2024-03-30",
+        )
+    continuous, replay, partial = results
+    assert continuous.complete and continuous == replay
+    assert not partial.complete and partial.missing_prefix == (first, first)
+    assert partial.opening_totals == ((15, prefix),)
+    (batch,) = partial.batches
+    assert (batch.expected_halere, batch.observed_halere) == (6000 + prefix, 6000)
+    assert tuple(ident for ident, _ in batch.members) == (7,)
+    assert batch.invoice_ids == continuous.batches[0].invoice_ids and batch.verified_invoice_id is None
