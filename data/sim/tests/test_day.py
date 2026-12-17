@@ -18,9 +18,8 @@ from hartland_sim.config import Capacity, StoriesConfig, WarehouseRate, WorldCon
 from hartland_sim.ids import row_id
 from hartland_sim.io.csv_writer import CsvWriter
 from hartland_sim.io.delivery_costs import DeliveryCosts
-from hartland_sim.loop import carrier, dispatch, payables
+from hartland_sim.loop import carrier, dispatch, payables, warehouse
 from hartland_sim.loop import day as day_loop
-from hartland_sim.loop import warehouse
 from hartland_sim.loop.day import STEPS, Loop
 from hartland_sim.loop.events import EventDraw, EventPolicy, PlayedRoute
 from hartland_sim.loop.finance import Patch
@@ -746,6 +745,26 @@ def test_carrier_membership_replay_keeps_unknown_prefix_and_zero_key_separate(
     assert (batch.expected_halere, batch.observed_halere) == (6000 + prefix, 6000)
     assert tuple(ident for ident, _ in batch.members) == (7,)
     assert batch.invoice_ids == continuous.batches[0].invoice_ids and batch.verified_invoice_id is None
+
+
+def test_delivery_without_shipments_does_not_create_shipment_csv(opening: Setup, tmp_path: Path) -> None:
+    day = date(2024, 1, 2)
+    world = _at(opening, day - timedelta(days=1))
+    world.delivery = DeliveryState()
+    loop, writer = _loop(opening, world, tmp_path)
+    loop.delivery_terms = DeliveryTerms({}, {}, {}, Fleet({}), {}, dc_codes={11: "DC-TEST"})
+    loop.delivery_events = EventPolicy(WORLD.delivery, None, 1, 0, 0, False)
+
+    with writer, DeliveryCosts() as costs:
+        loop.delivery_costs = costs
+        loop.weather(day)
+        loop.delivery(day)
+        picks = loop.today.warehouse_picks
+        assert picks is not None and picks.billed_cases == ()
+        assert costs.db is None
+
+    assert (tmp_path / "dc_invoice.csv").is_file()
+    assert not (tmp_path / "shipment.csv").exists()
 
 
 @pytest.mark.parametrize("skip_final_delivery", [False, True])

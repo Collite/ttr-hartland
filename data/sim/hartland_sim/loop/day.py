@@ -415,7 +415,7 @@ class Loop:
             self._warehouse_month = warehouse.WarehouseLedger.start(day, terms.dc_codes, state.warehouse_cases)
         picks = warehouse.observe_picks(day, done, self.today.picked_movements, self._warehouse_month.coverage)
         self.today.warehouse_picks = picks
-        self._warehouse_month.record_day(picks, done.rows["shipment"], self.today.picked_movements)
+        self._warehouse_month.record_day(picks, done.rows.get("shipment", []), self.today.picked_movements)
         for table, rows in done.rows.items():
             self.output.append(day, table, rows)
         before_warehouse = state.warehouse_cases.copy()
