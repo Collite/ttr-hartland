@@ -107,6 +107,10 @@ to display costs. Ordinary builds do not write exact cost rows, and older builds
 inventory identity. Day playback keeps each played route's day, carrier, exact charge, picked milli-case
 basis and original line shares in memory before summing the day's costs.
 
+Carrier observations show open charges and match exact played route versions, including zero-cost routes,
+to the carrier bills emitted at month-end. A restored or interrupted month reports missing dates and
+inherited balances separately from the observed routes. Partial observations cannot support financial postings.
+
 ## How it is built
 
 Coding by terminal Claude Code from the plan in `project/hartland/plan/` (Collite's task-tracking repo; the design
