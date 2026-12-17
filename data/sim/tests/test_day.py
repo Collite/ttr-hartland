@@ -18,8 +18,8 @@ from hartland_sim.config import Capacity, StoriesConfig, WarehouseRate, WorldCon
 from hartland_sim.ids import row_id
 from hartland_sim.io.csv_writer import CsvWriter
 from hartland_sim.io.delivery_costs import DeliveryCosts
+from hartland_sim.loop import carrier, dispatch, payables
 from hartland_sim.loop import day as day_loop
-from hartland_sim.loop import dispatch, payables
 from hartland_sim.loop.day import STEPS, Loop
 from hartland_sim.loop.events import EventDraw, EventPolicy, PlayedRoute
 from hartland_sim.loop.finance import Patch
@@ -406,8 +406,8 @@ def _carrier_day(loop: Loop, day: date, monkeypatch: pytest.MonkeyPatch, playbac
     loop.finance(day)
 
 
-def _carrier_membership(loop: Loop) -> Any:
-    result = getattr(loop.today, "carrier_membership", None)
+def _carrier_membership(loop: Loop) -> carrier.CarrierMembership:
+    result = loop.today.carrier_membership
     assert result is not None, "carrier membership observation is missing"
     return result
 
@@ -666,6 +666,7 @@ def test_carrier_membership_reports_partial_close_when_a_step_is_missing(
             assert all(batch.verified_invoice_id is None for batch in result.batches)
             assert world.carrier_accruals == inherited
             loop.checkpoint(close)
+            assert loop._carrier_month is None
             day = close + timedelta(days=1)
             _carrier_day(loop, day, monkeypatch, _carrier_playback(day, ((17, 16, 200, 8),)))
             new = _carrier_membership(loop)

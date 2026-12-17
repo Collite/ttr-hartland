@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from math import isfinite
 
 from hartland_sim.dates import month_end
@@ -40,9 +40,17 @@ class CarrierMonth:
     """The route IDs observed in a single calendar month of this Loop."""
 
     month: date
+    first_day: date
+    opening_totals: tuple[tuple[int, int], ...]
     members: dict[int, PlayedRouteCharge] = field(default_factory=dict)
     route_issues: set[RouteIssue] = field(default_factory=set)
     _seen: set[int] = field(default_factory=set)
+    _delivery_days: set[date] = field(default_factory=set)
+    _finance_days: set[date] = field(default_factory=set)
+
+    @classmethod
+    def start(cls, day: date, accrued_before: Mapping[int, int]) -> CarrierMonth:
+        return cls(day.replace(day=1), day, tuple(sorted(accrued_before.items())))
 
     def retain(
         self,
@@ -51,6 +59,7 @@ class CarrierMonth:
         charges: Mapping[int, PlayedRouteCharge],
         payable: Mapping[int, tuple[int, int]],
     ) -> None:
+        self._delivery_days.add(day)
         originals = dict(delivery.charges)
         played = Counter(delivery.played_ids)
         for ident in played.keys() | originals.keys() | charges.keys() | payable.keys():
@@ -80,8 +89,16 @@ class CarrierMonth:
         invoice_rows: Iterable[Row],
         suppliers: Mapping[int, int],
         service_rate: int,
+        *,
+        financed: bool,
     ) -> CarrierMembership:
         closed = day == month_end(day)
+        if financed:
+            self._finance_days.add(day)
+        missing_prefix = (self.month, self.first_day - timedelta(days=1)) if self.first_day > self.month else None
+        elapsed = tuple(self.first_day + timedelta(days=offset) for offset in range((day - self.first_day).days + 1))
+        missing_delivery = tuple(held for held in elapsed if held not in self._delivery_days)
+        missing_finance = tuple(held for held in elapsed if held not in self._finance_days)
         expected = dict(accrued_before)
         for carrier, amount in payable.values():
             expected[carrier] = expected.get(carrier, 0) + amount
@@ -97,7 +114,7 @@ class CarrierMonth:
             if expected.get(carrier) != observed.get(carrier)
         )
         invoices, issues = _invoices_by_carrier(invoice_rows)
-        expected_invoices = expected if closed else {}
+        expected_invoices = expected if closed and financed else {}
         for carrier in sorted(expected_invoices.keys() | invoices.keys()):
             if carrier in expected_invoices:
                 issues.extend(
@@ -113,7 +130,17 @@ class CarrierMonth:
             else:
                 issues.append((carrier, "extra_invoice"))
 
-        complete = not (unreconciled or self.route_issues or issues)
+        complete = not any(
+            (
+                missing_prefix,
+                self.opening_totals,
+                missing_delivery,
+                missing_finance,
+                unreconciled,
+                self.route_issues,
+                issues,
+            )
+        )
         batches = tuple(
             CarrierBatch(
                 carrier,
@@ -125,7 +152,17 @@ class CarrierMonth:
             for carrier in sorted(expected.keys() | members.keys() | invoices.keys())
         )
         return CarrierMembership(
-            day, closed, batches, tuple(sorted(self.route_issues)), tuple(issues), unreconciled, complete
+            day,
+            closed,
+            batches,
+            tuple(sorted(self.route_issues)),
+            tuple(issues),
+            unreconciled,
+            missing_prefix,
+            self.opening_totals,
+            missing_delivery,
+            missing_finance,
+            complete,
         )
 
 
@@ -187,6 +224,10 @@ class CarrierMembership:
     route_issues: tuple[RouteIssue, ...]
     invoice_issues: tuple[InvoiceIssue, ...]
     unreconciled_carriers: tuple[int, ...]
+    missing_prefix: tuple[date, date] | None
+    opening_totals: tuple[tuple[int, int], ...]
+    missing_delivery_days: tuple[date, ...]
+    missing_finance_days: tuple[date, ...]
     complete: bool
 
 
