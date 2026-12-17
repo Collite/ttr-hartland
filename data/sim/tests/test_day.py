@@ -412,6 +412,18 @@ def _carrier_membership(loop: Loop) -> carrier.CarrierMembership:
     return result
 
 
+def test_carrier_observation_leaves_no_ap_file_on_an_invoice_free_day(opening: Setup, tmp_path: Path) -> None:
+    day = date(2024, 1, 2)
+    world = _at(opening, day - timedelta(days=1))
+    with _CarrierCosts() as costs:
+        loop, writer = _carrier_loop(opening, world, tmp_path, costs)
+        with writer:
+            loop.weather(day)
+            loop.finance(day)
+        assert not _carrier_membership(loop).closed
+    assert not (tmp_path / "ap_invoice.csv").exists()
+
+
 def test_carrier_membership_matches_open_charges_sunday_close_and_payment(
     opening: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -473,7 +473,7 @@ class Loop:
         finance.dun_day(self.world, day, made, patches)
         finance_returns.returns_day(self.world, self.config, day, delivered, today.pending_lines, self.sku_units, made)
         accrued_before = self.world.carrier_accruals.copy()
-        invoice_start = len(made["ap_invoice"])
+        invoice_start = len(made.get("ap_invoice", []))
         payables.ap_day(
             self.world,
             self.config,
@@ -485,7 +485,7 @@ class Loop:
             made,
             patches,
         )
-        self._observe_carrier_day(day, accrued_before, made["ap_invoice"][invoice_start:], financed=True)
+        self._observe_carrier_day(day, accrued_before, made.get("ap_invoice", [])[invoice_start:], financed=True)
         for table, rows in made.items():
             self.output.append(day, table, rows)
         for table, ident, values in patches:
