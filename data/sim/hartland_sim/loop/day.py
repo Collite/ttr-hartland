@@ -66,6 +66,7 @@ from hartland_sim.loop import (
     orders,
     payables,
     pilot,
+    pricing,
     routes,
     shops,
     supply,
@@ -171,6 +172,7 @@ class Today:
     carrier_charges: dict[int, tuple[int, int]] = field(default_factory=dict)
     carrier_delivery: carrier.CarrierDelivery | None = None
     carrier_route_charges: dict[int, dispatch.PlayedRouteCharge] = field(default_factory=dict)
+    carrier_membership: carrier.CarrierMembership | None = None
     warehouse_picks: warehouse.WarehousePicks | None = None
 
 
@@ -470,10 +472,8 @@ class Loop:
         finance.pay_day(self.world, day, made, patches)
         finance.dun_day(self.world, day, made, patches)
         finance_returns.returns_day(self.world, self.config, day, delivered, today.pending_lines, self.sku_units, made)
-        if today.carrier_delivery is not None:
-            if self._carrier_month is None or self._carrier_month.month != day.replace(day=1):
-                self._carrier_month = carrier.CarrierMonth(day.replace(day=1))
-            self._carrier_month.retain(day, today.carrier_delivery, today.carrier_route_charges, today.carrier_charges)
+        accrued_before = self.world.carrier_accruals.copy()
+        invoice_start = len(made["ap_invoice"])
         payables.ap_day(
             self.world,
             self.config,
@@ -484,6 +484,19 @@ class Loop:
             self.sku_vats,
             made,
             patches,
+        )
+        month = self._carrier_month
+        if month is None or month.month != day.replace(day=1):
+            month = self._carrier_month = carrier.CarrierMonth(day.replace(day=1))
+        if today.carrier_delivery is not None:
+            month.retain(day, today.carrier_delivery, today.carrier_route_charges, today.carrier_charges)
+        today.carrier_membership = month.observe(
+            day,
+            accrued_before,
+            today.carrier_charges,
+            made["ap_invoice"][invoice_start:],
+            self.world.carrier_suppliers,
+            pricing.halere(self.config.finance.vat_pct.served),
         )
         for table, rows in made.items():
             self.output.append(day, table, rows)

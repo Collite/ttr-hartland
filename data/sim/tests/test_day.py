@@ -451,7 +451,6 @@ def test_carrier_membership_matches_open_charges_sunday_close_and_payment(
             loop.finance(close)
             result = _carrier_membership(loop)
             assert result.complete and result.closed
-            assert result.missing_delivery_days == result.missing_finance_days == ()
             assert [tuple(ident for ident, _ in batch.members) for batch in result.batches] == [(-8, 7, 9), (10,)]
             assert [batch.verified_invoice_id for batch in result.batches] == [
                 row_id("ap_invoice", supplier=supplier, ref_kind="route_batch", ref_id=carrier, issued_on=close)
@@ -726,6 +725,7 @@ def test_carrier_membership_replay_keeps_unknown_prefix_and_zero_key_separate(
         )
     continuous, replay, partial = results
     assert continuous.complete and continuous == replay
+    assert continuous.missing_delivery_days == continuous.missing_finance_days == ()
     assert not partial.complete and partial.missing_prefix == (first, first)
     assert partial.opening_totals == ((15, prefix),)
     (batch,) = partial.batches
