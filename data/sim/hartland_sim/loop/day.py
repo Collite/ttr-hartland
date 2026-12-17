@@ -56,6 +56,7 @@ from hartland_sim.dates import month_end, quarter_end
 from hartland_sim.io.delivery_costs import DeliveryCosts
 from hartland_sim.loop import (
     acquisition,
+    carrier,
     delivery_finance,
     demand,
     dispatch,
@@ -168,6 +169,8 @@ class Today:
     receipts: Tables = field(default_factory=tables)
     freight_cases: dict[int, int] = field(default_factory=dict)
     carrier_charges: dict[int, tuple[int, int]] = field(default_factory=dict)
+    carrier_delivery: carrier.CarrierDelivery | None = None
+    carrier_route_charges: dict[int, dispatch.PlayedRouteCharge] = field(default_factory=dict)
     warehouse_picks: warehouse.WarehousePicks | None = None
 
 
@@ -199,6 +202,7 @@ class Loop:
     shop_terms: shops.ShopTerms | None = None
     shop_seconds: float = 0
     _warehouse_month: warehouse.WarehouseMonth | None = field(default=None, init=False, repr=False)
+    _carrier_month: carrier.CarrierMonth | None = field(default=None, init=False, repr=False)
 
     @classmethod
     def of(
@@ -385,6 +389,8 @@ class Loop:
         )
         self.today.drops = [stop for route in played.played for stop in route.stops]
         self.today.carrier_charges = played.payable
+        self.today.carrier_delivery = carrier.CarrierDelivery.capture(played)
+        self.today.carrier_route_charges = played.route_charges
         for table, rows in played.rows.items():
             self.output.append(day, table, rows)
         for table in ("delivery_event", "dispatch_case"):
@@ -464,6 +470,10 @@ class Loop:
         finance.pay_day(self.world, day, made, patches)
         finance.dun_day(self.world, day, made, patches)
         finance_returns.returns_day(self.world, self.config, day, delivered, today.pending_lines, self.sku_units, made)
+        if today.carrier_delivery is not None:
+            if self._carrier_month is None or self._carrier_month.month != day.replace(day=1):
+                self._carrier_month = carrier.CarrierMonth(day.replace(day=1))
+            self._carrier_month.retain(day, today.carrier_delivery, today.carrier_route_charges, today.carrier_charges)
         payables.ap_day(
             self.world,
             self.config,
