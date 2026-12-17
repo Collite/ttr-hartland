@@ -417,9 +417,10 @@ class Loop:
         self._warehouse_month.record_day(picks, done.rows["shipment"], self.today.picked_movements)
         for table, rows in done.rows.items():
             self.output.append(day, table, rows)
-        invoices = delivery_finance.warehouse_day(
-            state, day, done.rows["shipment"], terms.dc_codes, self.config.delivery.warehouse_rates
-        )
+        before_warehouse = state.warehouse_cases.copy()
+        rates = self.config.delivery.warehouse_rates
+        invoices = delivery_finance.warehouse_day(state, day, done.rows["shipment"], terms.dc_codes, rates)
+        self._warehouse_month.record_invoices(day, before_warehouse, invoices, terms.dc_codes, rates)
         self.output.append(day, "dc_invoice", invoices)
         if done.route_day is not None and done.road_routes:
             state.road_routes[done.route_day] = done.road_routes

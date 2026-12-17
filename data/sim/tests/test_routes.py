@@ -492,7 +492,7 @@ def test_warehouse_close_requires_the_exact_dated_signed_roster(damage: str) -> 
 
 
 @pytest.mark.parametrize(
-    "damage", ["unchanged", "crossed", "wrong_month", "missing", "duplicate", "extra", "wrong_amount"]
+    "damage", ["unchanged", "crossed", "wrong_month", "missing", "duplicate", "extra", "wrong_amount", "wrong_terms"]
 )
 def test_warehouse_close_keeps_actual_bills_but_refuses_bad_links(damage: str) -> None:
     jan = JAN_CLOSE.replace(day=1)
@@ -514,6 +514,8 @@ def test_warehouse_close_keeps_actual_bills_but_refuses_bad_links(damage: str) -
         bills.append({**bills[0], "dc_invoice_id": 123, "dc_site_id": 33})
     elif damage == "wrong_amount":
         bills[0]["amount"] = 100.01
+    elif damage == "wrong_terms":
+        bills[0]["rate_per_case"] = 0.75
 
     month = warehouse.WarehouseLedger.start(jan, codes, {})
     record_empty_warehouse_days(month, jan, FEB_START)
@@ -532,6 +534,18 @@ def test_warehouse_close_keeps_actual_bills_but_refuses_bad_links(damage: str) -
         assert result[22].invoice is None
     if damage == "extra":
         assert result[33].invoice is None and result[33].disputes == ("unexpected_invoice",)
+
+
+def test_warehouse_close_checks_observed_basis_against_the_actual_writer_counter() -> None:
+    month = warehouse.WarehouseLedger.start(FEB_START, CODES, {})
+    record_empty_warehouse_days(month, FEB_START, FEB_CLOSE + timedelta(days=1))
+    state = DeliveryState(warehouse_cases={DC: 1250})
+    (dc,) = close_warehouse(month, state, FEB_CLOSE, []).dcs
+    (bill,) = dc.bills
+    assert (bill.handled_cases, bill.amount_halere) == (1250, 10188)
+    assert dc.observed_cases == 0 and dc.opening_cases is None
+    assert dc.invoice is None and dc.verified_roster is None
+    assert dc.disputes == ("invoice_basis_mismatch",)
 
 
 @pytest.mark.parametrize("damage", ["missing", "duplicate", "repeat_identity"])
