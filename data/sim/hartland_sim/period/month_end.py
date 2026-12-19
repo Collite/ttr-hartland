@@ -75,6 +75,8 @@ def close(world: World, closing: Closing, day: date, output: Output) -> None:
     first = day + timedelta(days=1)
     phases(world, closing, day)
     plan(world, closing, day, output)
+    if day.month == 12:
+        annual_plan(world, closing, day, output)
     lists(world, closing, first, output)
     recut(world, first, closing.config.field)
     lookback = closing.config.policies.lifecycle.lookback_months
