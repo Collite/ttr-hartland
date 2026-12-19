@@ -174,6 +174,7 @@ class Today:
     carrier_route_charges: dict[int, dispatch.PlayedRouteCharge] = field(default_factory=dict)
     carrier_membership: carrier.CarrierMembership | None = None
     warehouse_picks: warehouse.WarehousePicks | None = None
+    warehouse_close: warehouse.WarehouseClose | None = None
 
 
 @dataclass
@@ -203,7 +204,7 @@ class Loop:
     sku_vats: dict[int, int] = field(default_factory=dict)
     shop_terms: shops.ShopTerms | None = None
     shop_seconds: float = 0
-    _warehouse_month: warehouse.WarehouseMonth | None = field(default=None, init=False, repr=False)
+    _warehouse_month: warehouse.WarehouseLedger | None = field(default=None, init=False, repr=False)
     _carrier_month: carrier.CarrierMonth | None = field(default=None, init=False, repr=False)
 
     @classmethod
@@ -410,16 +411,17 @@ class Loop:
         }
         done = routes.dispatch(day, state, terms, self.today.delivery_orders, self.today.picked_movements, retries)
         self.today.pending_lines = done.pending_lines
-        if self._warehouse_month is None or self._warehouse_month.month != day.replace(day=1):
-            self._warehouse_month = warehouse.WarehouseMonth.start(day, terms.dc_codes, state.warehouse_cases)
-        self.today.warehouse_picks = warehouse.observe_picks(
-            day, done, self.today.picked_movements, self._warehouse_month
-        )
+        if self._warehouse_month is None or self._warehouse_month.coverage.month != day.replace(day=1):
+            self._warehouse_month = warehouse.WarehouseLedger.start(day, terms.dc_codes, state.warehouse_cases)
+        picks = warehouse.observe_picks(day, done, self.today.picked_movements, self._warehouse_month.coverage)
+        self.today.warehouse_picks = picks
+        self._warehouse_month.record_day(picks, done.rows.get("shipment", []), self.today.picked_movements)
         for table, rows in done.rows.items():
             self.output.append(day, table, rows)
-        invoices = delivery_finance.warehouse_day(
-            state, day, done.rows["shipment"], terms.dc_codes, self.config.delivery.warehouse_rates
-        )
+        before_warehouse = state.warehouse_cases.copy()
+        rates = self.config.delivery.warehouse_rates
+        invoices = delivery_finance.warehouse_day(state, day, done.rows["shipment"], terms.dc_codes, rates)
+        self._warehouse_month.record_invoices(day, before_warehouse, invoices, terms.dc_codes, rates)
         self.output.append(day, "dc_invoice", invoices)
         if done.route_day is not None and done.road_routes:
             state.road_routes[done.route_day] = done.road_routes
@@ -539,6 +541,10 @@ class Loop:
 
     def periods(self, day: date) -> None:
         self._finish_carrier_day_if_needed(day)
+        ledger = self._warehouse_month
+        if ledger is not None and day == month_end(ledger.coverage.month):
+            self.today.warehouse_close = ledger.close(self.config.delivery.warehouse_rates)
+            self._warehouse_month = None
         for _, hook in self.ends(day):
             hook(day)
 

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -8,8 +10,10 @@ from hartland_sim.config import Capacity, WarehouseRate, WorldConfig
 from hartland_sim.ids import row_id
 from hartland_sim.io.delivery_costs import SALES_LINES, DeliveryCosts
 from hartland_sim.loop import build as builder
+from hartland_sim.loop import warehouse
 from hartland_sim.loop.delivery_finance import warehouse_day
 from hartland_sim.loop.routes import (
+    DeliveryDay,
     DeliveryPoint,
     DeliveryState,
     DeliveryTerms,
@@ -411,3 +415,320 @@ def test_warehouse_capture_replays_pick_tail_and_keeps_carry_out_of_the_next_mon
         results.append((capture, feb_invoice))
     assert results[0] == results[1]
     assert world == restored
+
+
+def record_warehouse_day(ledger: warehouse.WarehouseLedger, day: date, sent: DeliveryDay, picked: list[Row]) -> None:
+    ledger.record_day(observe_picks(day, sent, picked, ledger.coverage), sent.rows["shipment"], picked)
+
+
+def record_empty_warehouse_days(ledger: warehouse.WarehouseLedger, first: date, stop: date) -> None:
+    for offset in range((stop - first).days):
+        record_warehouse_day(ledger, first + timedelta(days=offset), DeliveryDay(), [])
+
+
+def close_warehouse(
+    ledger: warehouse.WarehouseLedger,
+    state: DeliveryState,
+    day: date,
+    shipments: list[Row],
+    codes: dict[int, str] = CODES,
+    rates: dict[str, WarehouseRate] = RATES,
+) -> warehouse.WarehouseClose:
+    before = state.warehouse_cases.copy()
+    bills = warehouse_day(state, day, shipments, codes, rates)
+    ledger.record_invoices(day, before, bills, codes, rates)
+    return ledger.close(rates)
+
+
+@pytest.mark.parametrize("damage", ["swapped", "missing", "extra"])
+def test_warehouse_close_requires_the_exact_dated_signed_roster(damage: str) -> None:
+    jan = JAN_CLOSE.replace(day=1)
+    day, state = JAN_CLOSE, DeliveryState()
+    other_header = {**order(day), "sales_order_id": 10, "order_no": "20240131-KA-2"}
+    picked = [pick_for_warehouse(day, line, 0.750) for line in (-42, 7)]
+    sent = dispatch(day, state, warehouse_terms(), {-42: order(day), 7: other_header}, picked, ())
+    expected = tuple(
+        sorted(
+            (
+                day,
+                row_id(
+                    "stock_movement", ref_table="sales_order_line", ref_id=line, sku=71, dc=DC, day=day, kind="pick"
+                ),
+                row_id("shipment", order_no=f"20240131-KA-{sequence}", seq=1),
+                line,
+                71,
+                DC,
+                750,
+            )
+            for line, sequence in ((-42, 1), (7, 2))
+        )
+    )
+    assert tuple(sorted((s["shipment_id"], s["cases"]) for s in sent.rows["shipment"])) == tuple(
+        sorted((member[2], 0.750) for member in expected)
+    )
+
+    month = warehouse.WarehouseLedger.start(jan, CODES, {})
+    record_empty_warehouse_days(month, jan, day)
+    record_warehouse_day(month, day, sent, picked)
+    close = close_warehouse(month, state, day, sent.rows["shipment"])
+    (verified,) = close.dcs
+    assert verified.verified_roster == expected
+    assert verified.invoice is not None
+    assert (verified.invoice.invoice_id, verified.invoice.amount_halere) == (
+        row_id("dc_invoice", dc=DC, month=jan),
+        10225,
+    )
+    a, b = month.roster
+    if damage == "swapped":
+        month.roster[:] = [a._replace(shipment_id=b.shipment_id), b._replace(shipment_id=a.shipment_id)]
+    elif damage == "missing":
+        month.roster.pop()
+    else:
+        month.roster.append(a)
+    (disputed,) = month.close(RATES).dcs
+    assert disputed.invoice == verified.invoice
+    assert disputed.fragments == expected
+    assert disputed.verified_roster is None and "roster_mismatch" in disputed.disputes
+
+
+@pytest.mark.parametrize(
+    "damage", ["unchanged", "crossed", "wrong_month", "missing", "duplicate", "extra", "wrong_amount", "wrong_terms"]
+)
+def test_warehouse_close_keeps_actual_bills_but_refuses_bad_links(damage: str) -> None:
+    jan = JAN_CLOSE.replace(day=1)
+    codes = {DC: "DC-TEST", 22: "DC-TEST"}
+    state = DeliveryState()
+    bills = warehouse_day(state, JAN_CLOSE, [], codes, RATES)
+    assert [bill["dc_site_id"] for bill in bills] == [DC, 22]
+    original_ids = tuple(row_id("dc_invoice", dc=dc, month=jan) for dc in codes)
+    assert [(bill["dc_invoice_id"], bill["amount"]) for bill in bills] == [(ident, 100) for ident in original_ids]
+    if damage == "crossed":
+        bills[0]["dc_invoice_id"], bills[1]["dc_invoice_id"] = reversed(original_ids)
+    elif damage == "wrong_month":
+        bills[0]["month"] = FEB_START
+    elif damage == "missing":
+        del bills[0]
+    elif damage == "duplicate":
+        bills.append(bills[0].copy())
+    elif damage == "extra":
+        bills.append({**bills[0], "dc_invoice_id": 123, "dc_site_id": 33})
+    elif damage == "wrong_amount":
+        bills[0]["amount"] = 100.01
+    elif damage == "wrong_terms":
+        bills[0]["rate_per_case"] = 0.75
+
+    month = warehouse.WarehouseLedger.start(jan, codes, {})
+    record_empty_warehouse_days(month, jan, FEB_START)
+    month.record_invoices(JAN_CLOSE, {}, bills, codes, RATES)
+    result = {dc.dc_site_id: dc for dc in month.close(RATES).dcs}
+    for dc, evidence in result.items():
+        matching = [bill for bill in bills if bill["dc_site_id"] == dc]
+        assert [(bill.invoice_id, bill.amount_halere) for bill in evidence.bills] == [
+            (bill["dc_invoice_id"], round(100 * bill["amount"])) for bill in matching
+        ]
+    if damage in {"unchanged", "extra"}:
+        assert result[DC].verified_roster == () and result[DC].invoice is not None
+    else:
+        assert result[DC].verified_roster is None and result[DC].invoice is None
+    if damage == "crossed":
+        assert result[22].invoice is None
+    if damage == "extra":
+        assert result[33].invoice is None and result[33].disputes == ("unexpected_invoice",)
+
+
+def test_warehouse_close_checks_observed_basis_against_the_actual_writer_counter() -> None:
+    month = warehouse.WarehouseLedger.start(FEB_START, CODES, {})
+    record_empty_warehouse_days(month, FEB_START, FEB_CLOSE + timedelta(days=1))
+    state = DeliveryState(warehouse_cases={DC: 1250})
+    (dc,) = close_warehouse(month, state, FEB_CLOSE, []).dcs
+    (bill,) = dc.bills
+    assert (bill.handled_cases, bill.amount_halere) == (1250, 10188)
+    assert dc.observed_cases == 0 and dc.opening_cases is None
+    assert dc.invoice is None and dc.verified_roster is None
+    assert dc.disputes == ("invoice_basis_mismatch",)
+
+
+@pytest.mark.parametrize("damage", ["missing", "duplicate", "repeat_identity"])
+def test_warehouse_month_evidence_distinguishes_empty_dates_and_duplicate_keys(damage: str) -> None:
+    third = FEB_START + timedelta(days=2)
+    month = warehouse.WarehouseLedger.start(FEB_START, CODES, {})
+    if damage == "repeat_identity":
+        picked = [pick_for_warehouse(FEB_START, -42, 0.750)]
+        sent = dispatch(FEB_START, DeliveryState(), warehouse_terms(), {-42: order(FEB_START)}, picked, ())
+        record_warehouse_day(month, FEB_START, sent, picked)
+        record_warehouse_day(month, FEB_RETRY, sent, [{**picked[0], "day": FEB_RETRY}])
+        sent.rows["shipment"][0]["cases"] = 99
+        picked[0]["stock_movement_id"] = 99
+    else:
+        if damage == "duplicate":
+            record_warehouse_day(month, FEB_START, DeliveryDay(), [])
+            record_warehouse_day(month, FEB_START, DeliveryDay(), [])
+        record_warehouse_day(month, FEB_RETRY, DeliveryDay(), [])
+    record_empty_warehouse_days(month, third, FEB_CLOSE + timedelta(days=1))
+    basis = month.basis()
+    assert basis.missing_dates == ((FEB_START,) if damage == "missing" else ())
+    assert basis.duplicate_dates == ((FEB_START,) if damage == "duplicate" else ())
+    assert basis.observed_cases == (((DC, 1500),) if damage == "repeat_identity" else ())
+    if damage == "repeat_identity":
+        assert set(basis.disputes) == {(DC, "duplicate_movement"), (DC, "duplicate_shipment")}
+        assert month.days[0].shipments[0].milli_cases == 750
+
+
+def test_warehouse_month_evidence_checks_each_shipment_basis_at_unchanged_dc_total() -> None:
+    picked = [pick_for_warehouse(FEB_START, -42, 3)]
+    sent = dispatch(FEB_START, DeliveryState(), warehouse_terms(), {-42: order(FEB_START)}, picked, ())
+    evidence = observe_picks(FEB_START, sent, picked)
+    first, second = sent.rows["shipment"]
+    assert (first["cases"], second["cases"]) == (2, 1)
+    first["cases"], second["cases"] = 1, 2
+    month = warehouse.WarehouseLedger.start(FEB_START, CODES, {})
+    month.record_day(evidence, sent.rows["shipment"], picked)
+    basis = month.basis()
+    assert basis.observed_cases == ((DC, 3000),)
+    assert basis.disputes == ((DC, "shipment_basis_mismatch"),)
+
+
+@pytest.mark.parametrize("prefix", [None, 0, 750], ids=["uninterrupted", "restored-zero", "restored-positive"])
+def test_warehouse_close_keeps_restored_dates_totals_and_observed_suffix_separate(prefix: int | None) -> None:
+    state = DeliveryState(warehouse_cases={} if prefix is None else {DC: prefix})
+    if prefix is not None:
+        world = Checkpoint.of(World(FEB_START, delivery=state)).restore()
+        assert world.delivery is not None
+        state = world.delivery
+    first = FEB_START if prefix is None else FEB_RETRY
+    month = warehouse.WarehouseLedger.start(first, CODES, state.warehouse_cases)
+    record_empty_warehouse_days(month, first, FEB_CLOSE)
+    picked = [pick_for_warehouse(FEB_CLOSE, -42, 2)]
+    sent = dispatch(FEB_CLOSE, state, warehouse_terms(), {-42: order(FEB_CLOSE)}, picked, ())
+    record_warehouse_day(month, FEB_CLOSE, sent, picked)
+    close = close_warehouse(month, state, FEB_CLOSE, sent.rows["shipment"])
+    (dc,) = close.dcs
+    assert close.basis.missing_dates == (() if prefix is None else (FEB_START,))
+    assert close.basis.observed_dates[0] == first
+    assert dc.opening_cases == prefix and dc.observed_cases == 2000
+    assert dc.invoice is not None and dc.invoice.amount_halere == (10412 if prefix == 750 else 10300)
+    assert dc.verified_roster == (dc.fragments if prefix is None else None)
+
+
+def test_warehouse_close_keeps_new_unassigned_and_retry_fragments_but_excludes_carry() -> None:
+    jan = JAN_CLOSE.replace(day=1)
+    world = World(JAN_CLOSE, stock={(71, DC): Stock(3)}, delivery=DeliveryState())
+    state = world.delivery
+    assert state is not None
+    terms = warehouse_terms()
+    carried_line = order(JAN_CLOSE)
+    request = PickOrder(POINT, DC, True, (PickLine(-42, 71, 4.250),), FEB_RETRY)
+    picked = pick_day(world, JAN_CLOSE, (request,)).movements
+    jan_sent = dispatch(JAN_CLOSE, state, terms, {-42: carried_line}, picked, {-42})
+    assert jan_sent.unassigned == 1
+    month = warehouse.WarehouseLedger.start(jan, CODES, {})
+    record_empty_warehouse_days(month, jan, JAN_CLOSE)
+    record_warehouse_day(month, JAN_CLOSE, jan_sent, picked)
+    (january,) = close_warehouse(month, state, JAN_CLOSE, jan_sent.rows["shipment"]).dcs
+    assert january.invoice is not None and january.invoice.amount_halere == 10450
+    assert january.verified_roster == tuple(
+        sorted(
+            (
+                JAN_CLOSE,
+                picked[0]["stock_movement_id"],
+                row_id("shipment", order_no="20240131-KA-1", seq=seq),
+                -42,
+                71,
+                DC,
+                cases,
+            )
+            for seq, cases in ((1, 2000), (2, 1000))
+        )
+    )
+
+    (road,) = jan_sent.road_routes
+    state.carry(FEB_START, road.shipments)
+    month = warehouse.WarehouseLedger.start(FEB_START, CODES, state.warehouse_cases)
+    first_pick = pick_for_warehouse(FEB_START, 7, 0.750)
+    first = dispatch(FEB_START, state, terms, {7: {**order(FEB_START), "sales_order_id": 10}}, [first_pick], {-42})
+    record_warehouse_day(month, FEB_START, first, [first_pick])
+    assert warehouse_day(state, FEB_START, first.rows["shipment"], CODES, RATES) == []
+    world.stock[(71, DC)].on_hand = 1.250
+    retry = pick_day(world, FEB_RETRY, ()).movements
+    second = dispatch(FEB_RETRY, state, terms, {}, retry, ())
+    record_warehouse_day(month, FEB_RETRY, second, retry)
+    assert warehouse_day(state, FEB_RETRY, second.rows["shipment"], CODES, RATES) == []
+    record_empty_warehouse_days(month, FEB_RETRY + timedelta(days=1), FEB_CLOSE + timedelta(days=1))
+    (february,) = close_warehouse(month, state, FEB_CLOSE, []).dcs
+    assert february.invoice is not None and february.invoice.amount_halere == 10300
+    assert february.verified_roster == (
+        (
+            FEB_START,
+            first_pick["stock_movement_id"],
+            row_id("shipment", order_no="20240201-KA-1", seq=1),
+            7,
+            71,
+            DC,
+            750,
+        ),
+        (
+            FEB_RETRY,
+            retry[0]["stock_movement_id"],
+            row_id("shipment", order_no="20240131-KA-1", seq=3),
+            -42,
+            71,
+            DC,
+            1250,
+        ),
+    )
+
+
+@pytest.mark.parametrize("exclusion", [None, "held_without_shipment", "opening_pick"])
+def test_warehouse_close_retains_terms_fixed_only_exclusions_and_unrated_membership(exclusion: str | None) -> None:
+    rates = {"A": WarehouseRate(100, 8.5), "B": WarehouseRate(200, 9.25), "C": WarehouseRate(100, 1.5)}
+    codes = {11: "A", 22: "B", 33: "C", 44: "UNRATED"}
+    depot = (50.0, 15.0)
+    terms = DeliveryTerms(
+        {dc: DeliveryPoint(dc, dc, depot, (None, None), 2) for dc in codes},
+        dict.fromkeys(codes, depot),
+        {71: 5},
+        Fleet({}),
+        {dc: Capacity(2, 900) for dc in codes},
+    )
+    state = DeliveryState()
+    month = warehouse.WarehouseLedger.start(FEB_START, codes, {})
+    for day, cases in ((FEB_START, (0.020, 0.020, 0.750)), (FEB_RETRY, (0.030, 0.040, 0.250))):
+        picked = [pick_for_warehouse(day, -dc, qty, dc=dc) for dc, qty in zip((11, 22, 44), cases, strict=True)]
+        headers = {
+            -dc: {
+                **order(day),
+                "sales_order_id": dc,
+                "order_no": f"{day:%Y%m%d}-{dc}",
+                "dc_site_id": dc,
+                "delivery_point_id": dc,
+            }
+            for dc in (11, 22, 44)
+        }
+        if exclusion == "held_without_shipment" and day == FEB_START:
+            headers[-33] = {**order(day, "held"), "sales_order_id": 33, "dc_site_id": 33, "delivery_point_id": 33}
+            picked.append(pick_for_warehouse(day, -33, 3, dc=33))
+        if exclusion == "opening_pick" and day == FEB_START:
+            picked.append(movement(day, 71, 33, "pick", -3, "sales_order_line", -33, exported_order=False))
+        sent = dispatch(day, state, terms, headers, picked, ())
+        record_warehouse_day(month, day, sent, picked)
+        assert warehouse_day(state, day, sent.rows["shipment"], codes, rates) == []
+    record_empty_warehouse_days(month, FEB_RETRY + timedelta(days=1), FEB_CLOSE + timedelta(days=1))
+    a, b, fixed, unrated = close_warehouse(month, state, FEB_CLOSE, [], codes, rates).dcs
+    assert a.invoice is not None and b.invoice is not None and fixed.invoice is not None
+    assert (a.invoice.fixed_halere, a.invoice.rate_halere, a.invoice.handled_cases, a.invoice.amount_halere) == (
+        10000,
+        850,
+        50,
+        10042,
+    )
+    assert (b.invoice.fixed_halere, b.invoice.rate_halere, b.invoice.handled_cases, b.invoice.amount_halere) == (
+        20000,
+        925,
+        60,
+        20056,
+    )
+    assert (fixed.invoice.handled_cases, fixed.invoice.amount_halere) == (0, 10000)
+    assert fixed.verified_roster == (() if exclusion is None else None)
+    assert tuple(issue.kind for issue in month.days[0].picks.issues) == (() if exclusion is None else (exclusion,))
+    assert unrated.invoice is None and unrated.bills == () and unrated.verified_roster == unrated.fragments
+    assert unrated.observed_cases == 1000

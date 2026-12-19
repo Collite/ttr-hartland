@@ -6,7 +6,7 @@ are the opening's moved to the days a case needs, so each case runs a few days, 
 from __future__ import annotations
 
 import csv
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -18,7 +18,7 @@ from hartland_sim.config import Capacity, StoriesConfig, WarehouseRate, WorldCon
 from hartland_sim.ids import row_id
 from hartland_sim.io.csv_writer import CsvWriter
 from hartland_sim.io.delivery_costs import DeliveryCosts
-from hartland_sim.loop import carrier, dispatch, payables
+from hartland_sim.loop import carrier, dispatch, payables, warehouse
 from hartland_sim.loop import day as day_loop
 from hartland_sim.loop.day import STEPS, Loop
 from hartland_sim.loop.events import EventDraw, EventPolicy, PlayedRoute
@@ -745,3 +745,157 @@ def test_carrier_membership_replay_keeps_unknown_prefix_and_zero_key_separate(
     assert (batch.expected_halere, batch.observed_halere) == (6000 + prefix, 6000)
     assert tuple(ident for ident, _ in batch.members) == (7,)
     assert batch.invoice_ids == continuous.batches[0].invoice_ids and batch.verified_invoice_id is None
+
+
+def test_delivery_without_shipments_does_not_create_shipment_csv(opening: Setup, tmp_path: Path) -> None:
+    day = date(2024, 1, 2)
+    world = _at(opening, day - timedelta(days=1))
+    world.delivery = DeliveryState()
+    loop, writer = _loop(opening, world, tmp_path)
+    loop.delivery_terms = DeliveryTerms({}, {}, {}, Fleet({}), {}, dc_codes={11: "DC-TEST"})
+    loop.delivery_events = EventPolicy(WORLD.delivery, None, 1, 0, 0, False)
+
+    with writer, DeliveryCosts() as costs:
+        loop.delivery_costs = costs
+        loop.weather(day)
+        loop.delivery(day)
+        picks = loop.today.warehouse_picks
+        assert picks is not None and picks.billed_cases == ()
+        assert costs.db is None
+
+    assert (tmp_path / "dc_invoice.csv").is_file()
+    assert not (tmp_path / "shipment.csv").exists()
+
+
+@pytest.mark.parametrize("skip_final_delivery", [False, True])
+def test_warehouse_handoff_precedes_checkpoint_and_preserves_writer_and_resume(
+    opening: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skip_final_delivery: bool
+) -> None:
+    jan, jan_close, feb, feb_close = (date(2024, 1, 1), date(2024, 1, 31), date(2024, 2, 1), date(2024, 2, 29))
+    last_pick = jan_close - timedelta(days=1)
+    rated, sku = 11, 71
+    depot = (50.0, 15.0)
+    config = replace(WORLD, delivery=replace(WORLD.delivery, warehouse_rates={"DC-TEST": WarehouseRate(100, 1.5)}))
+    terms = DeliveryTerms(
+        points={rated: DeliveryPoint(rated, rated, depot, (None, None), 2)},
+        depots={rated: depot},
+        weights={sku: 5},
+        fleet=Fleet({}),
+        capacities={rated: Capacity(2, 900)},
+        dc_codes={rated: "DC-TEST"},
+    )
+    snapshots: dict[date, warehouse.WarehouseClose] = {}
+    snapshots_before_hooks: dict[date, warehouse.WarehouseClose] = {}
+    counters_at_checkpoint: dict[date, dict[int, int]] = {}
+    worlds = {}
+    emitted = {}
+
+    def supply_fixture(loop: Loop, day: date) -> None:
+        if day not in (last_pick, feb):
+            return
+        line, qty = (-42, 1.250) if day == last_pick else (7, 0.750)
+        loop.today.delivery_orders[line] = {
+            "status": "released",
+            "sales_order_id": line,
+            "order_no": f"OBJ-{line}",
+            "delivery_point_id": rated,
+            "dc_site_id": rated,
+            "ordered_on": day,
+        }
+        loop.today.picked_movements = [movement(day, sku, rated, "pick", -qty, "sales_order_line", line)]
+
+    def spy_checkpoint(loop: Loop, day: date) -> None:
+        close = loop.today.warehouse_close
+        if close is not None:
+            snapshots[day] = close
+            assert loop._warehouse_month is None
+        if day in (jan_close, feb_close):
+            assert loop.world.delivery is not None
+            counters_at_checkpoint[day] = loop.world.delivery.warehouse_cases.copy()
+        checkpoint(loop, day)
+        with pytest.raises(ValueError, match="weather has not run"):
+            _ = loop.today
+
+    def spy_ends(loop: Loop, day: date) -> list[tuple[str, Callable[[date], object]]]:
+        if loop.today.warehouse_close is not None:
+            snapshots_before_hooks[day] = loop.today.warehouse_close
+        return ends(loop, day)
+
+    def delivery_fixture(loop: Loop, day: date) -> None:
+        if not (skip_final_delivery and day == jan_close):
+            delivery(loop, day)
+
+    def legacy_periods(loop: Loop, day: date) -> None:
+        for _, hook in loop.ends(day):
+            hook(day)
+
+    def noop(*args: object) -> None:
+        pass
+
+    checkpoint, delivery, ends = Loop.checkpoint, Loop.delivery, Loop.ends
+    close_views = {}
+    for mode in ("control", "observed", "boundary-restored"):
+        run = tmp_path / mode
+        world = _at(opening, jan - timedelta(days=1))
+        world.delivery = DeliveryState()
+        if mode == "boundary-restored":
+            world = Checkpoint.of(world).restore()
+        snapshots.clear()
+        snapshots_before_hooks.clear()
+        with monkeypatch.context() as patch:
+            for step in ("acquisition", "placements", "demand", "field", "orders", "finance", "shops"):
+                patch.setattr(Loop, step, noop)
+            patch.setattr(Loop, "supply", supply_fixture)
+            patch.setattr(Loop, "delivery", delivery_fixture)
+            if mode != "control":
+                patch.setattr(Loop, "checkpoint", spy_checkpoint)
+                patch.setattr(Loop, "ends", spy_ends)
+            else:
+                patch.setattr(Loop, "periods", legacy_periods)
+                patch.setattr(warehouse.WarehouseLedger, "record_day", noop)
+                patch.setattr(warehouse.WarehouseLedger, "record_invoices", noop)
+            with CsvWriter(run) as writer, DeliveryCosts() as costs:
+                loop = Loop.of(world, config, STORIES, opening.portfolio.skus, Output(writer, jan))
+                loop.delivery_terms = terms
+                loop.delivery_costs = costs
+                loop.delivery_events = EventPolicy(config.delivery, None, 1, 0, 0, False)
+                loop.until(feb_close)
+                assert costs.db is None
+            assert loop.last_day_done == feb_close
+        worlds[mode] = Checkpoint.of(world).restore()
+        emitted[mode] = {path.name: path.read_bytes() for path in run.glob("*.csv")}
+        close_views[mode] = snapshots.copy()
+        assert snapshots_before_hooks == snapshots
+    assert emitted["control"] == emitted["observed"] == emitted["boundary-restored"]
+    assert worlds["control"] == worlds["observed"] == worlds["boundary-restored"]
+    assert close_views["observed"] == close_views["boundary-restored"]
+    assert tuple(snapshots) == (jan_close, feb_close)
+    january, february = snapshots[jan_close], snapshots[feb_close]
+    assert (january.month, january.day, february.month, february.day) == (jan, jan_close, feb, feb_close)
+    january_dc, february_dc = january.dcs[0], february.dcs[0]
+    assert all(fragment.day.month == 2 for fragment in february_dc.fragments)
+    assert february_dc.observed_cases == 750
+    assert february_dc.invoice is not None and february_dc.invoice.invoice_id == row_id(
+        "dc_invoice", dc=rated, month=feb
+    )
+    rows = _rows(tmp_path / "observed", "dc_invoice")
+    assert [(row["month"], row["amount"]) for row in rows] == (
+        [("2024-02-01", "103.00")] if skip_final_delivery else [("2024-01-01", "101.88"), ("2024-02-01", "101.12")]
+    )
+    if skip_final_delivery:
+        assert january.basis.missing_dates == (jan_close,)
+        assert january_dc.bills == () and january_dc.verified_roster is None
+        assert "missing_invoice" in january_dc.disputes
+        assert counters_at_checkpoint[jan_close] == {rated: 1250}
+        assert february_dc.opening_cases == 1250 and february_dc.invoice.handled_cases == 2000
+        assert february_dc.verified_roster is None
+    else:
+        assert january.basis.missing_dates == ()
+        assert january_dc.invoice is not None and january_dc.invoice.invoice_id == row_id(
+            "dc_invoice", dc=rated, month=jan
+        )
+        assert str(january_dc.invoice.invoice_id) == rows[0]["dc_invoice_id"]
+        assert [fragment.day for fragment in january_dc.verified_roster or ()] == [last_pick]
+        assert counters_at_checkpoint[jan_close] == {}
+        assert february_dc.opening_cases is None and february_dc.verified_roster == february_dc.fragments
+    assert counters_at_checkpoint[feb_close] == {}
