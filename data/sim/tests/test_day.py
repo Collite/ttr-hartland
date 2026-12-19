@@ -160,6 +160,46 @@ def test_the_module_names_every_step_as_a_method() -> None:
     assert day_loop.quarter(date(2024, 12, 31)) == "2024-Q4"
 
 
+def test_annual_sales_plan_issues_each_year_only_at_its_december_close(opening: Setup, tmp_path: Path) -> None:
+    first = date(2024, 1, 1)
+    year_end = date(2023, 12, 31)
+    loop, writer = _loop(opening, _at(opening, date(2023, 12, 29)), tmp_path, first)
+
+    def annual() -> set[str]:
+        return {r["month"] for r in _rows(tmp_path, "sales_plan") if r["version"] == "0"}
+
+    with writer:
+        loop.until(date(2023, 12, 30))
+    assert annual() == set()
+    with writer:
+        loop.until(year_end)
+    plan = tmp_path / "sales_plan.csv"
+    months = {f"2024-{month:02d}-01" for month in range(1, 13)}
+    assert annual() == months and loop.last_day_done == year_end
+    before = plan.read_bytes()
+
+    january_end = date(2024, 1, 31)
+    with writer:
+        for _, hook in loop.ends(january_end):
+            hook(january_end)
+    assert annual() == months and plan.read_bytes().startswith(before)
+
+    next_loop, next_writer = _loop(opening, _at(opening, date(2024, 12, 30)), tmp_path, first)
+    with next_writer:
+        next_loop.until(date(2024, 12, 31))
+    assert annual() == months | {f"2025-{month:02d}-01" for month in range(1, 13)}
+    assert plan.read_bytes().startswith(before)
+
+
+def test_annual_sales_plan_applies_warmup_to_the_target_month(opening: Setup, tmp_path: Path) -> None:
+    first = date(2024, 7, 15)
+    loop, writer = _loop(opening, _at(opening, date(2023, 12, 30)), tmp_path, first)
+    with writer:
+        loop.until(date(2023, 12, 31))
+    months = {r["month"] for r in _rows(tmp_path, "sales_plan") if r["version"] == "0"}
+    assert months == {f"2024-{month:02d}-01" for month in range(8, 13)}
+
+
 def test_a_rep_area_duty_added_mid_run_is_a_move_day(opening: Setup, tmp_path: Path) -> None:
     """review-231 R6: `Loop.moves` is built again whenever `duties` is another list or another length, as
     `World.duty`'s index is — a duty the month-end's turnover adds later re-cuts the tourplans on its first day."""

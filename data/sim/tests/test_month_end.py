@@ -6,6 +6,8 @@ each row written under the day it becomes valid."""
 from __future__ import annotations
 
 import csv
+import hashlib
+from collections import Counter
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -17,11 +19,12 @@ from hartland_sim.config import ConfigError, StoriesConfig, WorldConfig
 from hartland_sim.dates import add_months
 from hartland_sim.ids import row_id
 from hartland_sim.io.csv_writer import CsvWriter
+from hartland_sim.io.reference import Row
 from hartland_sim.loop import acquisition
-from hartland_sim.loop.demand import CHANNELS
+from hartland_sim.loop.demand import CHANNELS, Catalogue, Seasons
 from hartland_sim.loop.pricing import Rules, standard_list
 from hartland_sim.loop.warmup import Output
-from hartland_sim.period import Closing, month_end
+from hartland_sim.period import Closing, month_end, quarter_end
 from hartland_sim.rng import uniforms
 from hartland_sim.setup.run import Setup
 from hartland_sim.world import Bought, Checkpoint, Customer, Episode, World
@@ -283,6 +286,185 @@ def test_a_month_of_the_next_quarter_is_valued_at_its_list_at_today_s_index(
     assert _price_per_case(world, closing, day, may, "GOLD") == pytest.approx(1.2 * flat, rel=1e-4)
     made = month_end.priced(world, closing, may)
     assert made.code == "SC-2024-Q2" and all(s.sku_id in made.prices for s in launched)
+
+
+DECEMBER = date(2023, 12, 31)
+ANNUAL_TARGETS = (
+    ("big_retail", "KA-TEST", None),
+    ("small_retail", None, "AREA-TEST"),
+    ("web", None, None),
+    ("vending", None, None),  # positive demand, but acquired tomorrow
+    ("horeca", None, None),  # active, with no demand
+)
+
+
+def _annual_fixture(world: World, closing: Closing) -> Closing:
+    demand = world.demand
+    assert demand is not None
+    line = demand.lines[0]
+    template = next(sku for sku in closing.skus if sku.line == line.code)
+    outgoing = replace(
+        template, sku_id=101, base_price_case=100.0, launched_on=date(2023, 1, 1), delisted_on=date(2024, 4, 15)
+    )
+    incoming = replace(template, sku_id=102, base_price_case=200.0, launched_on=date(2024, 4, 15), delisted_on=None)
+    skus = (outgoing, incoming)
+    goods = Catalogue(
+        sku_ids=np.array([sku.sku_id for sku in skus]),
+        sku_codes=tuple(sku.code for sku in skus),
+        line=np.zeros(2, dtype=np.int64),
+        weight=np.ones(2),
+        units=np.ones(2),
+        vat=np.zeros(2),
+        price=np.array([[100.0, 200.0]]),
+        groups=(("big_retail", None),),
+        listed_from=np.array([[sku.launched_on.toordinal() for sku in skus]]),
+        listed_to=np.array([[sku.last_day.toordinal() for sku in skus]]),
+    )
+    target_count = len(ANNUAL_TARGETS)
+    world.demand = replace(
+        demand,
+        lines=(line,),
+        catalogue=goods,
+        point_customer=np.arange(target_count),
+        point_channel=np.array([CHANNELS.index(channel) for channel, _, _ in ANNUAL_TARGETS]),
+        point_group=np.zeros(target_count, dtype=np.int64),
+        units=np.array([[2.0], [2.0], [2.0], [99.0], [0.0]]),
+        scale=np.ones(target_count),
+        carried=np.ones((target_count, 1), dtype=bool),
+        customer_since=np.array([1, 1, 1, (DECEMBER + timedelta(days=1)).toordinal(), 1]),
+        customer_until=np.full(target_count, date.max.toordinal()),
+    )
+    world.price_index = {code: 1.0 for code in closing.rules.lines}
+    world.standard_list = standard_list(skus, DECEMBER + timedelta(days=1), world.price_index)
+    return replace(closing, skus=skus, targets=ANNUAL_TARGETS, point_target=np.arange(target_count))
+
+
+def _flat_season(_seasons: Seasons, _day: date) -> month_end.Array:
+    return np.ones((len(CHANNELS), 1))
+
+
+@pytest.mark.parametrize(("leap_uplift", "cases", "gross"), [(False, 60.320, 6032.0), (True, 62.400, 6240.0)])
+def test_annual_sales_plan_uses_every_day_of_leap_february(
+    world: World,
+    closing: Closing,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    leap_uplift: bool,
+    cases: float,
+    gross: float,
+) -> None:
+    closing = _annual_fixture(world, closing)
+    monkeypatch.setattr(
+        Seasons,
+        "of_day",
+        lambda self, day: _flat_season(self, day) * (2 if leap_uplift and day == date(2024, 2, 29) else 1),
+    )
+    monkeypatch.setattr(month_end, "uniforms", lambda stream, *, ids: np.full(ids.shape, 0.75))
+    with CsvWriter(tmp_path) as writer:
+        rows = month_end.annual_plan(world, closing, DECEMBER, Output(writer, date(2024, 1, 1)))
+    february = [r for r in rows if r["month"] == date(2024, 2, 1)]
+    assert {r["channel"] for r in february} == {"big_retail", "small_retail", "web"}
+    assert {(r["planned_cases"], r["planned_net_revenue"]) for r in february} == {(cases, gross)}
+
+
+def test_annual_sales_plan_values_listings_at_the_december_quarter_roll(
+    world: World, closing: Closing, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closing = _annual_fixture(world, closing)
+    world.standard_list = standard_list(closing.skus, DECEMBER, world.price_index)
+    monkeypatch.setattr(Seasons, "of_day", _flat_season)
+    monkeypatch.setattr(month_end, "uniforms", lambda stream, *, ids: np.full(ids.shape, 0.5))
+    monkeypatch.setattr(
+        quarter_end, "drift", lambda closing, first, line: 10.0 if first.month == 1 else (1.25 / 1.1 - 1) * 100
+    )
+    with CsvWriter(tmp_path) as writer:
+        output = Output(writer, date(2024, 1, 1))
+        quarter_end.roll_lists(world, closing, DECEMBER, output)
+        rows = month_end.annual_plan(world, closing, DECEMBER, output)
+    web = {r["month"]: (r["planned_cases"], r["planned_net_revenue"]) for r in rows if r["channel"] == "web"}
+    assert web[date(2024, 1, 1)] == (62.0, 6820.0)
+    assert web[date(2024, 4, 1)] == (60.0, 6600.0)
+    assert web[date(2024, 5, 1)] == (62.0, 13640.0)
+    path = tmp_path / "sales_plan.csv"
+    issued = path.read_bytes()
+    with CsvWriter(tmp_path) as writer:
+        quarter_end.roll_lists(world, closing, date(2024, 3, 31), Output(writer, date(2024, 1, 1)))
+    assert world.price_index[closing.skus[0].line] == pytest.approx(1.25)
+    assert path.read_bytes() == issued
+    quarterly = world.standard_list
+    assert quarterly is not None
+    world.standard_list = replace(
+        quarterly, prices={key: price for key, price in quarterly.prices.items() if key != 102}
+    )
+    with CsvWriter(tmp_path / "missing-price") as writer, pytest.raises(ValueError, match="missing price"):
+        month_end.annual_plan(world, closing, DECEMBER, Output(writer, date(2024, 1, 1)))
+
+
+def test_annual_sales_plan_keys_and_draws_are_per_version_zero_row(
+    world: World, closing: Closing, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closing = _annual_fixture(world, closing)
+    monkeypatch.setattr(Seasons, "of_day", _flat_season)
+    seen: Counter[int] = Counter()
+
+    def keyed_draw(stream: str, *, ids: month_end.Array) -> month_end.Array:
+        assert stream == "plan"
+        seen.update(ids.ravel().tolist())
+        return np.where(ids % 2, 0.75, 0.25)
+
+    monkeypatch.setattr(month_end, "uniforms", keyed_draw)
+    line = closing.skus[0].line
+    first = date(2024, 1, 1)
+
+    def generate(directory: Path, terms: Closing) -> dict[int, Row]:
+        with CsvWriter(directory) as writer:
+            rows = month_end.annual_plan(world, terms, DECEMBER, Output(writer, first))
+        result = {r["sales_plan_id"]: r for r in rows}
+        assert len(result) == len(rows) == 36
+        return result
+
+    actual = generate(tmp_path / "first", closing)
+    expected: set[int] = set()
+    for offset in range(12):
+        month = add_months(first, offset)
+        base = 2 * (add_months(month, 1) - month).days
+        for channel, customer, area in ANNUAL_TARGETS[:3]:
+            key = "\x1f".join(("sales_plan", month.isoformat(), channel, line, customer or "", area or "", "0"))
+            identifier = int.from_bytes(hashlib.blake2b(key.encode(), digest_size=8).digest(), "big", signed=True)
+            expected.add(identifier)
+            record = actual[identifier]
+            assert record["month"] == month and record["channel"] == channel and record["version"] == 0
+            assert record["product_line_id"] == row_id("product_line", code=line)
+            assert record["customer_id"] == (row_id("customer", code=customer) if customer else None)
+            assert record["area_id"] == (row_id("area", code=area) if area else None)
+            factor = 1.04 if identifier % 2 else 0.96
+            assert abs(factor - 1) <= 0.08
+            assert record["planned_cases"] == round(base * factor, 3)
+            price = 100 if month.month <= 4 else 200
+            assert record["planned_net_revenue"] == round(base * price * factor, 2)
+            for version in (1, 2, 3):
+                assert (
+                    row_id(
+                        "sales_plan",
+                        month=month,
+                        channel=channel,
+                        product_line=line,
+                        customer=customer or "",
+                        area=area or "",
+                        version=version,
+                    )
+                    not in actual
+                )
+
+    assert set(actual) == expected
+    assert all(seen[identifier] == 1 for identifier in expected)
+    repeat = generate(tmp_path / "repeat", closing)
+    assert repeat == actual
+    assert (tmp_path / "first/sales_plan.csv").read_bytes() == (tmp_path / "repeat/sales_plan.csv").read_bytes()
+    reversed_targets = replace(
+        closing, targets=closing.targets[::-1], point_target=len(closing.targets) - 1 - closing.point_target
+    )
+    assert generate(tmp_path / "reordered", reversed_targets) == actual
 
 
 def test_m_plus_1_s_channel_lists_need_the_standard_of_its_quarter(
