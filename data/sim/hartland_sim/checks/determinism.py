@@ -88,7 +88,10 @@ def closed(run: Path, day: date, world: WorldConfig | None = None) -> dict[str, 
 
     def made(row: dict[str, str]) -> bool:
         month = date.fromisoformat(row["month"])
-        return add_months(month, int(row["version"]) - ahead) - timedelta(days=1) <= day
+        version = int(row["version"])
+        if version == 0:
+            return date(month.year - 1, 12, 31) <= day
+        return add_months(month, version - ahead) - timedelta(days=1) <= day
 
     by_date: dict[str, Keep] = {
         "sales_order": lambda row: row["ordered_on"] <= last,

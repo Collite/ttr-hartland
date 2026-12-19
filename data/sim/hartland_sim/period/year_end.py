@@ -1,5 +1,7 @@
-"""The year-end (`05` §3 year-end): the retro bonuses' credit notes (A-11) and the plan versions are G4 S4.3's. In G1
-the hook exists so the loop calls it on 31 December, after the quarter-end."""
+"""The year-end hook (`05` §3 year-end) runs on 31 December, after the quarter-end budgets.
+
+The December month-end issues annual sales plan version 0. Retro bonus credit notes (A-11) belong to G4 S4.3.
+"""
 
 from __future__ import annotations
 
@@ -15,4 +17,4 @@ def close(world: World, closing: Closing, day: date, output: Output) -> None:
     if (day.month, day.day) != (12, 31):
         raise ValueError(f"{day} is not a year's last day")
     del world, closing, output
-    # S4.3: the retro credit notes (A-11), the plan versions.
+    # S4.3: the retro credit notes (A-11).

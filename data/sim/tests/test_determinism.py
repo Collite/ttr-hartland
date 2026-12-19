@@ -8,21 +8,30 @@ after or in which order — and a prolong of a few days against a straight build
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import shutil
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 import hartland_sim
 from hartland_sim.checks.determinism import closed, hashes
 from hartland_sim.config import StoriesConfig, WorldConfig
+from hartland_sim.io.csv_writer import CsvWriter
 from hartland_sim.loop import build as builder
 from hartland_sim.loop.build import BUILD_JSON, PROLONG_MARK, Built, build, prolong
 from hartland_sim.loop.day import Loop
+from hartland_sim.loop.pricing import channel_list, standard_list
+from hartland_sim.loop.warmup import Output
+from hartland_sim.period import month_end
 from hartland_sim.setup.market import Market
+from hartland_sim.setup.opening import meta
+from hartland_sim.setup.run import Setup
 from hartland_sim.world import Checkpoint, Meta
 
 WORLD = WorldConfig.load()
@@ -67,6 +76,32 @@ def test_closed_documents_ignore_the_rows_after_the_day_and_the_order_appended(t
         "store",
     }
     assert hashes(straight) != hashes(prolonged)
+
+
+def test_closed_annual_sales_plan_uses_one_december_issue_date(tmp_path: Path) -> None:
+    header = ["month", "version", "planned_cases"]
+    jan_v1, jan_v2, jan_v3 = [["2024-01-01", str(v), str(v)] for v in (1, 2, 3)]
+    feb_v3 = ["2024-02-01", "3", "4"]
+    jan_v0, jul_v0 = ["2024-01-01", "0", "11"], ["2024-07-01", "0", "12"]
+    rows = [jan_v0, jan_v1, jan_v2, jan_v3, feb_v3, jul_v0]
+    actual = tmp_path / "actual"
+    _write(actual, "sales_plan", header, rows)
+
+    december30, december31, january31 = date(2023, 12, 30), date(2023, 12, 31), date(2024, 1, 31)
+    for cutoff, included in (
+        (december30, [jan_v1, jan_v2]),
+        (december31, [jan_v1, jan_v2, jan_v3, jan_v0, jul_v0]),
+        (january31, rows),
+    ):
+        control = tmp_path / cutoff.isoformat()
+        _write(control, "sales_plan", header, included)
+        assert closed(actual, cutoff)["sales_plan"] == closed(control, date(2025, 1, 1))["sales_plan"]
+
+    before = [closed(actual, cutoff)["sales_plan"] for cutoff in (december30, december31)]
+    jul_v0[2] = "13"
+    _write(actual, "sales_plan", header, rows)
+    assert closed(actual, december30)["sales_plan"] == before[0]
+    assert closed(actual, december31)["sales_plan"] != before[1]
 
 
 def test_closed_supply_rows_follow_their_day_or_receipt_parent(tmp_path: Path) -> None:
@@ -325,6 +360,100 @@ def test_a_prolong_stopped_at_its_meta_runs_again_as_the_straight_build(
     ids = _order_ids(run)
     assert len(ids) == len(set(ids))
     assert Checkpoint.load(run, BUILT).day == BUILT  # kept until the next prolong's end
+
+
+ANNUAL_BUILT = date(2023, 12, 30)
+ANNUAL_STOP = date(2024, 1, 2)
+
+
+@pytest.fixture(scope="module")
+def annual_runs(tmp_path_factory: pytest.TempPathFactory, opening: Setup) -> tuple[Path, Path, bytes]:
+    directory = tmp_path_factory.mktemp("annual")
+
+    def dated_setup(*args: object, **kwargs: object) -> Setup:
+        state = Checkpoint.of(opening.world).restore()
+        state.day = ANNUAL_BUILT - timedelta(days=1)
+        standard = state.standard_list = standard_list(opening.portfolio.skus, ANNUAL_BUILT)
+        state.channel_lists = {
+            channel: channel_list(standard, opening.portfolio.skus, WORLD, channel, ANNUAL_BUILT)
+            for channel in state.channel_lists
+        }
+        return replace(opening, world=state)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(builder, "setup", dated_setup)
+        before = build(directory / "before", ANNUAL_BUILT, WORLD, STORIES).run
+        straight = build(directory / "straight", ANNUAL_STOP, WORLD, STORIES).run
+
+    prefix = directory / "prefix"
+    state = Checkpoint.load(before).restore()
+    with CsvWriter(prefix) as writer:
+        output = Output.of(writer, WORLD)
+        loop = Loop.of(state, WORLD, STORIES, opening.portfolio.skus, output)
+        month_end.plan(state, loop.closing, date(2023, 11, 30), output)
+    return before, straight, (prefix / "sales_plan.csv").read_bytes()
+
+
+@pytest.mark.parametrize("with_prefix", [False, True])
+def test_annual_sales_plan_recovers_after_the_first_annual_batch_and_refuses_old_builds(
+    tmp_path: Path, annual_runs: tuple[Path, Path, bytes], monkeypatch: pytest.MonkeyPatch, with_prefix: bool
+) -> None:
+    before, straight, prefix = annual_runs
+    expected = (straight / "sales_plan.csv").read_bytes()
+    interrupted = _copy(before, tmp_path / "interrupted")
+    resumed = _copy(before, tmp_path / "resumed")
+    assert not (before / "sales_plan.csv").exists()
+    if with_prefix:
+        for directory in (interrupted, resumed):
+            (directory / "sales_plan.csv").write_bytes(prefix)
+        expected = prefix + expected.split(b"\n", 1)[1]
+    plan = interrupted / "sales_plan.csv"
+    append = Output.append
+
+    def stopping(output: Output, day: date, table: str, rows: Iterable[Mapping[str, Any]]) -> int:
+        if table != "sales_plan":
+            return append(output, day, table, rows)
+        batch = list(rows)
+        size = append(output, day, table, batch)
+        if size and batch[0]["version"] == 0:
+            raise OSError("after the first annual batch")
+        return size
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Output, "append", stopping)
+        with pytest.raises(OSError, match="first annual batch"):
+            prolong(interrupted, ANNUAL_STOP, WORLD, STORIES)
+    marker = interrupted / PROLONG_MARK
+    marked = marker.read_bytes()
+    assert json.loads(marked)["from"] == ANNUAL_BUILT.isoformat()
+    assert Meta.load(interrupted).last_day_done == ANNUAL_BUILT
+    with plan.open(encoding="utf-8", newline="") as source:
+        assert {r["month"] for r in csv.DictReader(source) if r["version"] == "0"} == {"2024-01-01"}
+    with plan.open("ab") as out:
+        out.write(b"sentinel\n")
+
+    legacy = _copy(interrupted, tmp_path / "legacy")
+    with monkeypatch.context() as patch:
+        patch.setattr(hartland_sim, "REVISION", hartland_sim.REVISION - 1)
+        meta(WORLD, STORIES, ANNUAL_BUILT).save(legacy)
+
+    def inventory(tree: Path) -> dict[Path, str]:
+        return {p.relative_to(tree): hashlib.sha256(p.read_bytes()).hexdigest() for p in tree.rglob("*") if p.is_file()}
+
+    old_files = inventory(legacy)
+    with pytest.raises(ValueError, match="generator revision"):
+        prolong(legacy, ANNUAL_STOP, WORLD, STORIES)
+    assert inventory(legacy) == old_files
+    assert prolong(resumed, ANNUAL_STOP, WORLD, STORIES).recovered is None
+    assert prolong(interrupted, ANNUAL_STOP, WORLD, STORIES).recovered == ANNUAL_BUILT
+    assert plan.read_bytes() == (resumed / "sales_plan.csv").read_bytes() == expected
+    with plan.open(encoding="utf-8", newline="") as source:
+        keys = [r["sales_plan_id"] for r in csv.DictReader(source)]
+    assert len(keys) == len(set(keys))
+    marker.write_bytes(marked)
+    with pytest.raises(ValueError, match="past"):
+        prolong(interrupted, ANNUAL_STOP, WORLD, STORIES)
+    assert not marker.exists() and plan.read_bytes() == expected
 
 
 # ── the build tier ─────────────────────────────────────────────────────────────

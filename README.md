@@ -124,6 +124,10 @@ model, **SW** the hartland cluster switch. One branch and one PR per stage (`fea
 The generator is deterministic: ids are hashes of business keys and every random draw comes from a named stream
 seeded from `world.yaml`'s `master_seed`, so the same inputs rebuild the same world, row for row.
 
+On 31 December the generator issues the next calendar year's annual `sales_plan` (version 0). Each row is written
+under its target month, so the first written day still controls which months appear. Rolling versions 1–3 are
+issued as before. Generator revision 17 adds the annual rows and requires a fresh build before prolonging.
+
 ## Licence and attribution
 
 Two licences, split by what the files are. [`LICENSE-DATA.md`](LICENSE-DATA.md) has the details and the notice to keep.
