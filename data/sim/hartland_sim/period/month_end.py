@@ -27,6 +27,10 @@ written.
   Q+1, priced at Q+1's list (the quarter-end rolls it first), and each budget holder's planned gross of Q+1 — a rep
   area's, a KAM account's, its points' gross × their rows' error, over Q+1's three months only — is kept for the
   quarter-end's budgets (`World.planned_gross`).
+- **The annual plan** (`sales_plan` version 0) runs just after the rolling plan on 31 December. It holds customer
+  eligibility, carried lines and the newly rolled Q1 price index at that close, and uses the known SKU listings
+  and mean daily season of each month of the next calendar year. Each row uses one ±8% draw for both cases and
+  value and is written under its target month.
 - **The channel lists** (S1.3): each channel's list of M+1 from the standard list in force on M+1's first day, into
   the `World`, its rows written.
 - **The tourplans** (G2 S2.1, `loop.field.recut`): a store whose customer was won or lost in the month gets its
