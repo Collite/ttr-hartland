@@ -56,6 +56,7 @@ from hartland_sim.dates import month_end, quarter_end
 from hartland_sim.io.delivery_costs import DeliveryCosts
 from hartland_sim.loop import (
     acquisition,
+    carrier,
     delivery_finance,
     demand,
     dispatch,
@@ -65,6 +66,7 @@ from hartland_sim.loop import (
     orders,
     payables,
     pilot,
+    pricing,
     routes,
     shops,
     supply,
@@ -168,6 +170,9 @@ class Today:
     receipts: Tables = field(default_factory=tables)
     freight_cases: dict[int, int] = field(default_factory=dict)
     carrier_charges: dict[int, tuple[int, int]] = field(default_factory=dict)
+    carrier_delivery: carrier.CarrierDelivery | None = None
+    carrier_route_charges: dict[int, dispatch.PlayedRouteCharge] = field(default_factory=dict)
+    carrier_membership: carrier.CarrierMembership | None = None
     warehouse_picks: warehouse.WarehousePicks | None = None
 
 
@@ -199,6 +204,7 @@ class Loop:
     shop_terms: shops.ShopTerms | None = None
     shop_seconds: float = 0
     _warehouse_month: warehouse.WarehouseMonth | None = field(default=None, init=False, repr=False)
+    _carrier_month: carrier.CarrierMonth | None = field(default=None, init=False, repr=False)
 
     @classmethod
     def of(
@@ -385,6 +391,8 @@ class Loop:
         )
         self.today.drops = [stop for route in played.played for stop in route.stops]
         self.today.carrier_charges = played.payable
+        self.today.carrier_delivery = carrier.CarrierDelivery.capture(played)
+        self.today.carrier_route_charges = played.route_charges
         for table, rows in played.rows.items():
             self.output.append(day, table, rows)
         for table in ("delivery_event", "dispatch_case"):
@@ -464,6 +472,8 @@ class Loop:
         finance.pay_day(self.world, day, made, patches)
         finance.dun_day(self.world, day, made, patches)
         finance_returns.returns_day(self.world, self.config, day, delivered, today.pending_lines, self.sku_units, made)
+        accrued_before = self.world.carrier_accruals.copy()
+        invoice_start = len(made.get("ap_invoice", []))
         payables.ap_day(
             self.world,
             self.config,
@@ -475,10 +485,41 @@ class Loop:
             made,
             patches,
         )
+        self._observe_carrier_day(day, accrued_before, made.get("ap_invoice", [])[invoice_start:], financed=True)
         for table, rows in made.items():
             self.output.append(day, table, rows)
         for table, ident, values in patches:
             costs.outcome(table, ident, values)
+
+    def _observe_carrier_day(
+        self, day: date, accrued_before: dict[int, int], invoice_rows: Sequence[Row], *, financed: bool
+    ) -> None:
+        today = self.today
+        month = self._carrier_month
+        if month is None or month.month != day.replace(day=1):
+            month = self._carrier_month = carrier.CarrierMonth.start(day, accrued_before)
+        if today.carrier_delivery is not None:
+            month.retain(day, today.carrier_delivery, today.carrier_route_charges, today.carrier_charges)
+        today.carrier_membership = month.observe(
+            day,
+            accrued_before,
+            today.carrier_charges if financed else {},
+            invoice_rows,
+            self.world.carrier_suppliers,
+            pricing.halere(self.config.finance.vat_pct.served),
+            financed=financed,
+        )
+
+    def _finish_carrier_day_if_needed(self, day: date) -> None:
+        today = self._today
+        if (
+            today is not None
+            and today.carrier_membership is None
+            and self.delivery_terms is not None
+            and self.delivery_costs is not None
+            and self.output.writes(day)
+        ):
+            self._observe_carrier_day(day, self.world.carrier_accruals, (), financed=False)
 
     def shops(self, day: date) -> None:
         """Step 8: receive actual drops, serve till demand and queue the next day's replenishment."""
@@ -497,10 +538,14 @@ class Loop:
         """Month-end marketing documents. DOC.3 supplies the facts and their files."""
 
     def periods(self, day: date) -> None:
+        self._finish_carrier_day_if_needed(day)
         for _, hook in self.ends(day):
             hook(day)
 
     def checkpoint(self, day: date) -> None:
+        self._finish_carrier_day_if_needed(day)
+        if self._carrier_month is not None and day == month_end(day):
+            self._carrier_month = None
         self.world.day = self.last_day_done = day
         self._today = None
         if day == self.config.history.first_day - timedelta(days=1):
