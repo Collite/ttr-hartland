@@ -8,6 +8,8 @@
 
 GRANT USAGE ON SCHEMA hartland TO hartland_readonly, hartland_docwh;
 REVOKE ALL ON ALL TABLES IN SCHEMA hartland FROM hartland_docwh;
+REVOKE ALL ON hartland.document_golden FROM hartland_readonly;
+REVOKE ALL (document_id, schema, payload, mentions) ON hartland.document_golden FROM hartland_readonly, hartland_docwh;
 REVOKE ALL ON hartland.cost_pool FROM hartland_readonly;
 REVOKE ALL (pool_id, cost_kind, source_kind, source_id, event_kind, source_month, recognized_on, available_on, posted_halere, unallocated_halere, unallocated_reason, reverses_pool_id) ON hartland.cost_pool FROM hartland_readonly, hartland_docwh;
 REVOKE ALL ON hartland.cost_allocation FROM hartland_readonly;
@@ -104,7 +106,6 @@ GRANT SELECT ON hartland.promotion_result TO hartland_readonly;
 GRANT SELECT ON hartland.rep_prompt TO hartland_readonly;
 GRANT SELECT ON hartland.shop_receipt TO hartland_readonly;
 GRANT SELECT ON hartland.shop_receipt_line TO hartland_readonly;
-GRANT SELECT ON hartland.document_golden TO hartland_readonly;
 GRANT SELECT ON hartland.complaint TO hartland_readonly;
 GRANT SELECT ON hartland.return_request_hdr TO hartland_readonly;
 GRANT SELECT ON hartland.return_request_line TO hartland_readonly;
