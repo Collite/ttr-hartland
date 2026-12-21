@@ -102,7 +102,7 @@ def test_the_docwh_loader_reads_no_answer(db: psycopg.Connection) -> None:
         db.execute("SELECT document_id, code, family, path FROM hartland.document")
         db.execute("SELECT count(*) FROM hartland.customer")
         db.execute("SELECT code, target_sku_id FROM hartland.promotion")
-        assert db.execute("SELECT has_table_privilege('hartland.sales_pl', 'SELECT')").fetchone() == (True,)
+        db.execute("SELECT count(*) FROM hartland.sales_pl")
         for statement in refused:
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 db.execute(statement)
