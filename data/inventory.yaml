@@ -2134,6 +2134,7 @@ tables:
     group: documents
     grain: the expected extraction of a generated document (the DocWH's answer key)
     docwh: false
+    readonly: false
     columns:
       - { name: document_id, type: bigint, ref: document.document_id }
       - { name: schema, type: text }

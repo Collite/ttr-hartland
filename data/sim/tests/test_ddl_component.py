@@ -8,8 +8,9 @@ from datetime import date
 
 import psycopg
 import pytest
+from psycopg import sql
 
-from hartland_sim.config import InventoryConfig
+from hartland_sim.config import DDL_DIR, InventoryConfig
 from hartland_sim.io.ddl import DOCWH, LICENCE_NOTICE, READONLY
 
 pytestmark = pytest.mark.component
@@ -112,6 +113,43 @@ def test_the_docwh_loader_reads_no_answer(db: psycopg.Connection) -> None:
         db.execute("SELECT sender_customer_id FROM hartland.document")
     finally:
         db.execute("RESET ROLE")
+
+
+def _scorer_select(db: psycopg.Connection, role: str) -> tuple[bool, set[str]]:
+    table = db.execute("SELECT has_table_privilege(%s, 'hartland.document_golden', 'SELECT')", (role,)).fetchone()
+    assert table is not None
+    columns = db.execute(
+        "SELECT attname FROM pg_attribute WHERE attrelid = 'hartland.document_golden'::regclass"
+        " AND attnum > 0 AND NOT attisdropped AND has_column_privilege(%s, attrelid, attnum, 'SELECT')",
+        (role,),
+    )
+    return table[0], {name for (name,) in columns}
+
+
+@pytest.mark.parametrize("role", [READONLY, DOCWH])
+def test_scorer_table_denies_shared_readers(db: psycopg.Connection, role: str) -> None:
+    assert _scorer_select(db, role) == (False, set())
+
+
+def test_reapplying_grants_removes_stale_scorer_access(db: psycopg.Connection, inventory: InventoryConfig) -> None:
+    column_names = {column.name for column in inventory.table("document_golden").columns}
+    columns = sql.SQL(", ").join(sql.Identifier(name) for name in sorted(column_names))
+    roles = (READONLY, DOCWH)
+
+    with db.transaction(force_rollback=True):
+        db.execute(sql.SQL("REVOKE SELECT ON hartland.document_golden FROM {}").format(sql.Identifier(READONLY)))
+        for role in roles:
+            db.execute(
+                sql.SQL("GRANT SELECT ({}) ON hartland.document_golden TO {}").format(columns, sql.Identifier(role))
+            )
+            assert _scorer_select(db, role) == (False, column_names)
+        db.execute(sql.SQL("GRANT SELECT ON hartland.document_golden TO {}").format(sql.Identifier(READONLY)))
+        assert _scorer_select(db, READONLY) == (True, column_names)
+
+        db.execute((DDL_DIR / "views/grants.sql").read_text(encoding="utf-8"))
+
+        for role in roles:
+            assert _scorer_select(db, role) == (False, set())
 
 
 def test_sales_pl_credits_a_kam_channel_sale_to_the_kam(db: psycopg.Connection, put: Put) -> None:

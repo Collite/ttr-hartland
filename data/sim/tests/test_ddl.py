@@ -11,7 +11,7 @@ import pytest
 from hartland_sim.checks.czech import assert_czech
 from hartland_sim.cli import main
 from hartland_sim.config import DDL_DIR, InventoryConfig
-from hartland_sim.io.ddl import GENERATED, LICENCE_NOTICE, _wrapped, drift, render, write
+from hartland_sim.io.ddl import DOCWH, GENERATED, LICENCE_NOTICE, READONLY, _wrapped, drift, render, write
 
 
 @pytest.fixture(scope="module")
@@ -81,6 +81,7 @@ ANSWERS = {
     "return_request",
 }
 RESTRICTED_COST = {"cost_pool", "cost_allocation"}
+RESTRICTED_READONLY = RESTRICTED_COST | {"document_golden"}
 
 # The tables the loader reads column by column: the sender, and the provenance `document_id`s.
 BY_COLUMN = {
@@ -95,17 +96,17 @@ BY_COLUMN = {
 }
 
 
-def _docwh_grants(grants: str) -> tuple[set[str], dict[str, list[str]]]:
-    """What hartland_docwh is granted: the tables and views whole, and the column lists by table."""
-    whole = set(re.findall(r"^GRANT SELECT ON hartland\.(\w+) TO hartland_docwh;$", grants, re.M))
-    pattern = r"^GRANT SELECT \((.*)\) ON hartland\.(\w+) TO hartland_docwh;$"
+def _select_grants(grants: str, role: str) -> tuple[set[str], dict[str, list[str]]]:
+    """Whole-relation SELECT grants and column projections for a reader role."""
+    whole = set(re.findall(rf"^GRANT SELECT ON hartland\.(\w+) TO {role};$", grants, re.M))
+    pattern = rf"^GRANT SELECT \((.*)\) ON hartland\.(\w+) TO {role};$"
     by_column = {table: columns.split(", ") for columns, table in re.findall(pattern, grants, re.M)}
     return whole, by_column
 
 
 def test_the_docwh_loader_reads_no_answer(inventory: InventoryConfig) -> None:
     grants = render(inventory)["views/grants.sql"]
-    whole, by_column = _docwh_grants(grants)
+    whole, by_column = _select_grants(grants, DOCWH)
     hidden = {table.name for table in inventory.tables if not table.docwh}
     assert hidden | {view.name for view in inventory.views if not view.docwh} == ANSWERS | RESTRICTED_COST
     assert not (whole | set(by_column)) & (ANSWERS | RESTRICTED_COST)
@@ -119,22 +120,37 @@ def test_the_docwh_loader_reads_no_answer(inventory: InventoryConfig) -> None:
             "sender_customer_id"
         }, table
     assert "sender_customer_id" not in by_column["document"]
-    readonly = set(re.findall(r"^GRANT SELECT ON hartland\.(\w+) TO hartland_readonly;$", grants, re.M))
-    assert readonly == everything - RESTRICTED_COST
-    revoked = set(re.findall(r"^REVOKE ALL ON hartland\.(\w+) FROM hartland_readonly;$", grants, re.M))
-    assert revoked == RESTRICTED_COST
-    assert "GRANT SELECT ON ALL TABLES IN SCHEMA hartland TO hartland_readonly;" not in grants
 
 
-def test_a_view_the_docwh_loader_reads_reads_no_answer(inventory: InventoryConfig) -> None:
+def test_shared_reader_select_excludes_restricted_tables(inventory: InventoryConfig) -> None:
+    grants = render(inventory)["views/grants.sql"]
+    whole, by_column = _select_grants(grants, READONLY)
+    everything = {table.name for table in inventory.tables} | {view.name for view in inventory.views}
+    assert whole == everything - RESTRICTED_READONLY
+    assert by_column == {}
+    revoked = set(re.findall(rf"^REVOKE ALL ON hartland\.(\w+) FROM {READONLY};$", grants, re.M))
+    assert revoked == RESTRICTED_READONLY
+    assert f"GRANT SELECT ON ALL TABLES IN SCHEMA hartland TO {READONLY};" not in grants
+
+
+def test_scorer_grants_revoke_existing_table_and_column_access(inventory: InventoryConfig) -> None:
+    grants = render(inventory)["views/grants.sql"].splitlines()
+    columns = ", ".join(column.name for column in inventory.table("document_golden").columns)
+    assert f"REVOKE ALL ON ALL TABLES IN SCHEMA hartland FROM {DOCWH};" in grants
+    assert f"REVOKE ALL ON hartland.document_golden FROM {READONLY};" in grants
+    assert f"REVOKE ALL ({columns}) ON hartland.document_golden FROM {READONLY}, {DOCWH};" in grants
+
+
+def test_reader_views_expose_no_scorer_answers(inventory: InventoryConfig) -> None:
     """A view runs with its owner's rights, so a view that read an answer would hand it on."""
     hidden = {table.name for table in inventory.tables if not table.docwh}
     hidden |= {column.name for table in inventory.tables for column in table.columns if column.hidden_from_docwh}
     for view in inventory.views:
+        lines = (DDL_DIR / view.sql_file).read_text(encoding="utf-8").splitlines()
+        code = [re.sub(r"'[^']*'", "", line.split("--")[0]) for line in lines]  # no comments, no literals
+        words = {word.lower() for line in code for word in re.findall(r"\w+", line)}
+        assert "document_golden" not in words, view.name
         if view.docwh:
-            lines = (DDL_DIR / view.sql_file).read_text(encoding="utf-8").splitlines()
-            code = [re.sub(r"'[^']*'", "", line.split("--")[0]) for line in lines]  # no comments, no literals
-            words = {word for line in code for word in re.findall(r"\w+", line)}
             assert not words & hidden, view.name
 
 

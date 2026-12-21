@@ -299,7 +299,7 @@ def test_exact_cost_tables_follow_the_approved_grains(inventory: InventoryConfig
         )
         assert table.rows_expected == estimate
         assert not table.readonly and not table.docwh
-    assert all(table.readonly for table in inventory.tables[:-2])
+    assert {table.name for table in inventory.tables[:-2] if not table.readonly} == {"document_golden"}
     assert pool.pk == ("pool_id",)
     assert pool.id_key == ("source_kind", "source_id", "event_kind")
     assert pool.unique == (pool.id_key, ("reverses_pool_id",))
