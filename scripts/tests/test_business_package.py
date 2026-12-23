@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -142,6 +143,68 @@ class ProfileTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.project.exists())
         self.assertFalse((self.source / "manifest.json").exists())
+
+    def test_fifo_policy_refused_without_blocking(self):
+        fifo = self.root / "fifo"
+        os.mkfifo(fifo)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(BUILDER),
+                "--policy",
+                str(fifo),
+                str(self.source),
+                str(self.project),
+                str(self.manifest),
+            ],
+            capture_output=True,
+            check=False,
+            timeout=2,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, b"business package refused\n")
+        self.assertFalse(self.project.exists())
+        self.assertFalse(self.manifest.exists())
+
+    def test_output_hash_mismatch_refused(self):
+        self.data["output"]["model/example.ttrm"] = sha(b"other")
+        self.save_policy()
+        self.refused()
+
+    def test_missing_selected_identity_refused(self):
+        self.data["declarations"] = ["entity.missing"]
+        self.save_policy()
+        self.refused()
+
+    def test_policy_link_and_repository_policy_refused(self):
+        link = self.root / "linked-policy.json"
+        link.symlink_to(self.policy)
+        result = self.run_builder(policy=link)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, b"business package refused\n")
+        repo = self.root / "repo"
+        repo.mkdir()
+        (repo / ".git").mkdir()
+        in_repo = repo / "policy.json"
+        in_repo.write_bytes(self.policy.read_bytes())
+        result = self.run_builder(policy=in_repo)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, b"business package refused\n")
+        self.assertFalse(self.project.exists())
+        self.assertFalse(self.manifest.exists())
+
+    def test_unbalanced_model_refused(self):
+        bad = SOURCE.replace('description: "quote with // and { }",', 'description: "unterminated,', 1)
+        (self.source / "model/example.ttrm").write_text(bad, encoding="utf-8")
+        self.data["input"]["model/example.ttrm"] = sha(bad.encode())
+        self.save_policy()
+        self.refused()
+
+    def test_cli_malformed_arguments_are_redacted(self):
+        result = subprocess.run([sys.executable, str(BUILDER), "--unknown-private-value"], capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr, b"business package refused\n")
 
     def test_existing_manifest_refused_without_partial_output(self):
         self.manifest.write_bytes(b"existing")

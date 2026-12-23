@@ -61,9 +61,14 @@ def overlap(a, b):
 
 
 def read_regular(path):
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        fail()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode) or (info.st_dev, info.st_ino) != (opened.st_dev, opened.st_ino):
             fail()
         return stream.read()
 
@@ -114,7 +119,11 @@ def read_tree(root, expected):
         fail()
     directories = set()
     content = {}
-    for current, dirs, names in os.walk(root, followlinks=False):
+
+    def walk_error(error):
+        raise error
+
+    for current, dirs, names in os.walk(root, followlinks=False, onerror=walk_error):
         for name in dirs + names:
             path = Path(current) / name
             info = path.lstat()
