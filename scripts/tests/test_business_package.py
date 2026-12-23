@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TypedDict
 
 BUILDER = Path(__file__).resolve().parents[1] / "business_package.py"
 SOURCE = """package example
@@ -34,12 +35,19 @@ def entity keep {
 """
 
 
-def sha(data):
+class Policy(TypedDict):
+    input: dict[str, str]
+    output: dict[str, str]
+    counts: dict[str, int]
+    declarations: list[str]
+
+
+def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
 class ProfileTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name).resolve()
         self.source = self.root / "input"
@@ -49,7 +57,7 @@ class ProfileTests(unittest.TestCase):
         self.project = self.root / "project"
         self.manifest = self.root / "manifest.json"
         self.policy = self.root / "policy.json"
-        self.data = {
+        self.data: Policy = {
             "input": {"model/example.ttrm": sha(SOURCE.encode()), "modeler.toml": sha(b'name = "example"\n')},
             "output": {"model/example.ttrm": sha(PROJECTED.encode()), "modeler.toml": sha(b'name = "example"\n')},
             "counts": {"entity": 1},
@@ -57,13 +65,15 @@ class ProfileTests(unittest.TestCase):
         }
         self.save_policy()
 
-    def tearDown(self):
+    def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def save_policy(self):
+    def save_policy(self) -> None:
         self.policy.write_text(json.dumps(self.data), encoding="utf-8")
 
-    def run_builder(self, project=None, manifest=None, policy=None):
+    def run_builder(
+        self, project: Path | None = None, manifest: Path | None = None, policy: Path | None = None
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -78,7 +88,7 @@ class ProfileTests(unittest.TestCase):
             check=False,
         )
 
-    def refused(self):
+    def refused(self) -> None:
         result = self.run_builder()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
@@ -86,7 +96,7 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(self.project.exists())
         self.assertFalse(self.manifest.exists())
 
-    def test_projection_is_deterministic(self):
+    def test_projection_is_deterministic(self) -> None:
         a = self.run_builder()
         self.assertEqual(a.returncode, 0)
         self.assertEqual((self.project / "model/example.ttrm").read_text(), PROJECTED)
@@ -101,14 +111,14 @@ class ProfileTests(unittest.TestCase):
         actual = json.loads(self.manifest.read_text())
         self.assertEqual(actual, self.data)
 
-    def test_modified_input_and_unknown_file_refused(self):
+    def test_modified_input_and_unknown_file_refused(self) -> None:
         (self.source / "model/example.ttrm").write_text(SOURCE + " ", encoding="utf-8")
         self.refused()
         (self.source / "model/example.ttrm").write_text(SOURCE, encoding="utf-8")
         (self.source / "unexpected").write_bytes(b"")
         self.refused()
 
-    def test_malformed_policy_refused(self):
+    def test_malformed_policy_refused(self) -> None:
         self.policy.write_text('{"input": {}, "input": {}}', encoding="utf-8")
         self.refused()
         self.data["declarations"] = ["entity.keep", "entity.keep"]
@@ -119,32 +129,32 @@ class ProfileTests(unittest.TestCase):
         self.save_policy()
         self.refused()
 
-    def test_path_escape_refused(self):
+    def test_path_escape_refused(self) -> None:
         self.data["output"]["../escape"] = sha(b"")
         self.save_policy()
         self.refused()
 
-    def test_link_refused(self):
+    def test_link_refused(self) -> None:
         path = self.source / "model/example.ttrm"
         target = self.root / "other"
         path.rename(target)
         path.symlink_to(target)
         self.refused()
 
-    def test_ambiguous_declaration_refused(self):
+    def test_ambiguous_declaration_refused(self) -> None:
         ambiguous = SOURCE + '\ndef entity keep { description: "duplicate" }\n'
         (self.source / "model/example.ttrm").write_text(ambiguous, encoding="utf-8")
         self.data["input"]["model/example.ttrm"] = sha(ambiguous.encode())
         self.save_policy()
         self.refused()
 
-    def test_manifest_inside_input_refused_without_partial_output(self):
+    def test_manifest_inside_input_refused_without_partial_output(self) -> None:
         result = self.run_builder(manifest=self.source / "manifest.json")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.project.exists())
         self.assertFalse((self.source / "manifest.json").exists())
 
-    def test_hardlinked_policy_from_repository_refused(self):
+    def test_hardlinked_policy_from_repository_refused(self) -> None:
         repo = self.root / "repository"
         repo.mkdir()
         (repo / ".git").mkdir()
@@ -153,7 +163,7 @@ class ProfileTests(unittest.TestCase):
         os.link(linked, self.policy)
         self.refused()
 
-    def test_hardlinked_input_from_repository_refused(self):
+    def test_hardlinked_input_from_repository_refused(self) -> None:
         repo = self.root / "repository"
         repo.mkdir()
         (repo / ".git").mkdir()
@@ -163,7 +173,7 @@ class ProfileTests(unittest.TestCase):
         os.link(linked, path)
         self.refused()
 
-    def test_fifo_policy_refused_without_blocking(self):
+    def test_fifo_policy_refused_without_blocking(self) -> None:
         fifo = self.root / "fifo"
         os.mkfifo(fifo)
         result = subprocess.run(
@@ -185,17 +195,17 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(self.project.exists())
         self.assertFalse(self.manifest.exists())
 
-    def test_output_hash_mismatch_refused(self):
+    def test_output_hash_mismatch_refused(self) -> None:
         self.data["output"]["model/example.ttrm"] = sha(b"other")
         self.save_policy()
         self.refused()
 
-    def test_missing_selected_identity_refused(self):
+    def test_missing_selected_identity_refused(self) -> None:
         self.data["declarations"] = ["entity.missing"]
         self.save_policy()
         self.refused()
 
-    def test_policy_link_and_repository_policy_refused(self):
+    def test_policy_link_and_repository_policy_refused(self) -> None:
         link = self.root / "linked-policy.json"
         link.symlink_to(self.policy)
         result = self.run_builder(policy=link)
@@ -212,20 +222,20 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(self.project.exists())
         self.assertFalse(self.manifest.exists())
 
-    def test_unbalanced_model_refused(self):
+    def test_unbalanced_model_refused(self) -> None:
         bad = SOURCE.replace('description: "quote with // and { }",', 'description: "unterminated,', 1)
         (self.source / "model/example.ttrm").write_text(bad, encoding="utf-8")
         self.data["input"]["model/example.ttrm"] = sha(bad.encode())
         self.save_policy()
         self.refused()
 
-    def test_cli_malformed_arguments_are_redacted(self):
+    def test_cli_malformed_arguments_are_redacted(self) -> None:
         result = subprocess.run([sys.executable, str(BUILDER), "--unknown-private-value"], capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
         self.assertEqual(result.stderr, b"business package refused\n")
 
-    def test_existing_manifest_refused_without_partial_output(self):
+    def test_existing_manifest_refused_without_partial_output(self) -> None:
         self.manifest.write_bytes(b"existing")
         result = self.run_builder()
         self.assertNotEqual(result.returncode, 0)

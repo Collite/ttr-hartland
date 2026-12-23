@@ -12,21 +12,29 @@ import sys
 import tempfile
 from collections import Counter
 from pathlib import Path, PurePosixPath
+from typing import NoReturn, TypedDict, cast
+
+
+class Policy(TypedDict):
+    input: dict[str, str]
+    output: dict[str, str]
+    counts: dict[str, int]
+    declarations: list[str]
 
 
 class Refusal(Exception):
     pass
 
 
-def fail():
+def fail() -> NoReturn:
     raise Refusal
 
 
-def checksum(data):
+def checksum(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def unique_pairs(pairs):
+def unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result = {}
     for key, value in pairs:
         if key in result:
@@ -35,7 +43,7 @@ def unique_pairs(pairs):
     return result
 
 
-def canonical(name):
+def canonical(name: object) -> str:
     if not isinstance(name, str) or not name or "\\" in name or any(ord(c) < 32 for c in name):
         fail()
     p = PurePosixPath(name)
@@ -44,11 +52,11 @@ def canonical(name):
     return name
 
 
-def has_repository_ancestor(path):
+def has_repository_ancestor(path: Path) -> bool:
     return any(os.path.lexists(parent / ".git") for parent in (path, *path.parents))
 
 
-def absolute(path, must_exist):
+def absolute(path: str | Path, must_exist: bool) -> Path:
     path = Path(path).absolute()
     target = path if must_exist else path.parent
     if target.resolve() != target or not target.exists():
@@ -56,11 +64,11 @@ def absolute(path, must_exist):
     return path
 
 
-def overlap(a, b):
+def overlap(a: Path, b: Path) -> bool:
     return a == b or a in b.parents or b in a.parents
 
 
-def read_regular(path):
+def read_regular(path: Path) -> bytes:
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         fail()
@@ -77,8 +85,8 @@ def read_regular(path):
         return stream.read()
 
 
-def read_policy(path):
-    data = json.loads(read_regular(path), object_pairs_hook=unique_pairs)
+def read_policy(path: Path) -> Policy:
+    data: object = json.loads(read_regular(path), object_pairs_hook=unique_pairs)
     if not isinstance(data, dict) or set(data) != {"input", "output", "counts", "declarations"}:
         fail()
     for key in ("input", "output"):
@@ -115,16 +123,16 @@ def read_policy(path):
         fail()
     if ids != sorted(set(ids)) or Counter(item.split(".")[0] for item in ids) != counts:
         fail()
-    return data
+    return cast(Policy, data)
 
 
-def read_tree(root, expected):
+def read_tree(root: Path, expected: dict[str, str]) -> dict[str, bytes]:
     if not root.is_dir() or root.is_symlink():
         fail()
     directories = set()
-    content = {}
+    content: dict[str, bytes] = {}
 
-    def walk_error(error):
+    def walk_error(error: OSError) -> NoReturn:
         raise error
 
     for current, dirs, names in os.walk(root, followlinks=False, onerror=walk_error):
@@ -144,7 +152,7 @@ def read_tree(root, expected):
     return content
 
 
-def lexical(source):
+def lexical(source: str) -> tuple[str, str]:
     """Produce comment-free source and an equal-length code mask for structural scanning."""
     clean = list(source)
     mask = list(source)
@@ -180,7 +188,7 @@ def lexical(source):
     return "".join(clean), "".join(mask)
 
 
-def project_model(data, approved, used):
+def project_model(data: bytes, approved: set[str], used: set[str]) -> bytes:
     source = data.decode("utf-8", errors="strict")
     if "\0" in source:
         fail()
@@ -216,7 +224,7 @@ def project_model(data, approved, used):
     return (header + "\n\n" + "\n\n".join(chosen) + "\n").encode("utf-8")
 
 
-def run(policy_path, input_path, project_path, manifest_path):
+def run(policy_path: str, input_path: str, project_path: str, manifest_path: str) -> None:
     source = absolute(input_path, True)
     policy_file = absolute(policy_path, True)
     project = absolute(project_path, False)
@@ -241,7 +249,7 @@ def run(policy_path, input_path, project_path, manifest_path):
         fail()
     policy = read_policy(policy_file)
     snapshot = read_tree(source, policy["input"])
-    used = set()
+    used: set[str] = set()
     output = {}
     for name in sorted(policy["output"]):
         raw = snapshot[name]
@@ -290,11 +298,11 @@ def run(policy_path, input_path, project_path, manifest_path):
 
 
 class FixedParser(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         fail()
 
 
-def main():
+def main() -> int:
     parser = FixedParser(add_help=False)
     parser.add_argument("--policy", required=True)
     parser.add_argument("input")
