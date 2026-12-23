@@ -74,11 +74,10 @@ def test_invalid_dispatch_never_reaches_legacy_or_network(tmp_path: Path, args: 
         bin_dir / "git",
         '#!/bin/sh\nprintf \'%s\\n\' "git $*" >> "$GUARD_EVENTS"\nexit 97\n',
     )
-    # Use the same interpreter as pytest, without relying on an ambient venv.
-    (bin_dir / "python3").symlink_to(sys.executable)
     env = {
         **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+        # Keep stubs first and Python beside its virtual environment so -I finds PyYAML.
+        "PATH": os.pathsep.join((str(bin_dir), str(Path(sys.executable).parent), "/usr/bin", "/bin")),
         "GUARD_EVENTS": str(events),
         "GUARD_LEGACY": str(legacy_marker),
         "PYTHONDONTWRITEBYTECODE": "1",

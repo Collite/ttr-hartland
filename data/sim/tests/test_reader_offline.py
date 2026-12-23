@@ -92,14 +92,14 @@ class Lab:
         self.net_marker = base / "network-attempt"
         self.env = {
             "HOME": str(self.home),
-            "PATH": str(self.bin) + ":/usr/bin:/bin",
+            # Keep stubs first and Python beside its virtual environment so -I finds PyYAML.
+            "PATH": os.pathsep.join((str(self.bin), str(Path(sys.executable).parent), "/usr/bin", "/bin")),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_TERMINAL_PROMPT": "0",
             "PYTHONDONTWRITEBYTECODE": "1",
             "LC_ALL": "C",
         }
-        (self.bin / "python3").symlink_to(sys.executable)
         for name in ("gh", "curl", "wget"):
             stub = self.bin / name
             stub.write_text(f'#!/bin/sh\nprintf blocked > "{self.net_marker}"\nexit 97\n')
