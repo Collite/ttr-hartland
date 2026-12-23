@@ -144,6 +144,25 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(self.project.exists())
         self.assertFalse((self.source / "manifest.json").exists())
 
+    def test_hardlinked_policy_from_repository_refused(self):
+        repo = self.root / "repository"
+        repo.mkdir()
+        (repo / ".git").mkdir()
+        linked = repo / "policy.json"
+        self.policy.rename(linked)
+        os.link(linked, self.policy)
+        self.refused()
+
+    def test_hardlinked_input_from_repository_refused(self):
+        repo = self.root / "repository"
+        repo.mkdir()
+        (repo / ".git").mkdir()
+        path = self.source / "model/example.ttrm"
+        linked = repo / "model.ttrm"
+        path.rename(linked)
+        os.link(linked, path)
+        self.refused()
+
     def test_fifo_policy_refused_without_blocking(self):
         fifo = self.root / "fifo"
         os.mkfifo(fifo)
