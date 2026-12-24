@@ -177,8 +177,7 @@ build-loader:
 regenerate:
     bash scripts/regenerate-local.sh
 
-# Whoever moves a [veles] pin runs this (scripts/check-veles-pin.sh; not CI, olymp is private): the metadata release
-# olymp deploys on bp-dsk and hartland is [veles].image, and ttr-server's server-libs/v<image> names
-# [veles].ttr-metadata. `just check-veles-pin [<olymp-checkout> [<revision>]]` — default ../olymp, origin/master.
+# Check local release evidence and both estates with --offline (see README.md).
+# Legacy network diagnostic without --offline accepts [<olymp-checkout> [<revision>]].
 check-veles-pin *ARGS:
     bash scripts/check-veles-pin.sh "$@"

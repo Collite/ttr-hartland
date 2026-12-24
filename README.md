@@ -61,6 +61,54 @@ just check-model            # generated/ is current (`just regenerate` rebuilds 
 just load-model             # the model as the metadata service loads it, strict
 ```
 
+### Check Metadata reader alignment offline
+
+Use Python 3.11+ with PyYAML available to `python3 -I` on PATH. Activate the existing project environment
+if needed. Supply local Git checkout roots, full lowercase 40-hex commit IDs and a separately authenticated
+release record. The checker reads committed objects only and never fetches.
+
+```sh
+just check-veles-pin --offline \
+  --hartland-commit "$HARTLAND_COMMIT" \
+  --olymp "$OLYMP_REPO" --olymp-commit "$OLYMP_COMMIT" \
+  --server "$SERVER_REPO" --image-source "$IMAGE_SOURCE" \
+  --release-record "$RECORD_FILE" --record-sha256 "$APPROVED_RECORD_SHA256"
+```
+
+The example below shows the exact fields of a synthetic UTF-8 JSON record. Keep actual records private.
+Use a regular file. The record and each Git input file are limited to 1 MiB.
+
+```json
+{
+  "repository": "ghcr.io/collite/metadata",
+  "tag": "metadata/v1.2.3",
+  "source": "1111111111111111111111111111111111111111",
+  "job_id": 123,
+  "conclusion": "success",
+  "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
+```
+
+Independently verify that the successful image job (positive integer ID) built this repository and tag from
+the named source and produced this OCI digest. Obtain the approved SHA-256 of the **record file bytes**
+as 64 lowercase hex characters from that review. Hashing an unverified record cannot establish its authenticity.
+Compare the same kind of OCI object on each side. An index and a platform manifest have different digests.
+
+The checker reports the Hartland commit, reviewed parser and lock blobs, and all four exports. It requires
+strict loading and checks the exact local Metadata tag and the paired grammar and Metadata library versions
+at the image source. It checks each estate's repository, version and selected digest at the given Olymp commit.
+The record's identity and digest comparisons must all pass, even if a different image shares the same digest.
+
+- **0** means the supplied evidence and both configured estates agree.
+- **1** means at least one well-formed comparison disagrees.
+- **2** means missing, malformed or untrusted evidence. This takes precedence over mismatches.
+  Without a record, the source result is still available and both digest comparisons are blocked.
+
+This checks configured intent only. Strict loader verification, deployed certification and Studio's embedded
+reader checks remain separate. The legacy `just check-veles-pin [<olymp-checkout> [<revision>]]` is diagnostic
+only. It can fetch, invokes `gh`, assumes a same-number library tag and can skip a missing Olymp checkout.
+Offline failures never fall back to that command.
+
 ## The map
 
 ```

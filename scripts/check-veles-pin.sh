@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The bump-time check of toolchain.lock's [veles] pins (ttr-demo's `just check-veles-pin`, carried over) — for whoever
+# --offline uses immutable local objects only. See README.md for inputs and exit codes.
+# Legacy mode follows. The bump-time check of toolchain.lock's [veles] pins (ttr-demo's `just check-veles-pin`, carried over) — for whoever
 # moves them, not CI: olymp is private. Two promises:
 #   - the metadata release olymp deploys on the clusters that serve this model — bp-dsk (M5's staging) and hartland
 #     (SW) — is [veles].image: each app's config.json `version` (olymp D43);
@@ -12,6 +13,18 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ ${1:-} == --offline ]]; then
+  shift
+  exec python3 -I -B "$root/scripts/check_reader_offline.py" "$@"
+fi
+# Never let malformed offline options fall through to a fetch or gh.
+for arg in "$@"; do
+  if [[ $arg == -* || $# -gt 2 ]]; then
+    echo "Expected --offline first or legacy [checkout [revision]]" >&2
+    exit 2
+  fi
+done
+echo "Legacy diagnostic only. This check cannot establish offline alignment." >&2
 olymp="${1:-$root/../olymp}"
 revision="${2:-origin/master}"
 pins="$(python3 "$root/scripts/toolchain-lock.py" "$root/toolchain.lock")"   # its own line: a failed read stops here
