@@ -1,0 +1,106 @@
+package hartland
+
+model er
+
+def entity business {
+    // Kmenová entita.
+    description: "Jeden řádek představuje obchodní oblast sortimentu Hartlandu."
+    displayLabel: { cs: "Obchodní oblast" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id   { type: bigint, isKey: true },
+        def attribute code { type: text, valueLabels: { "KAVA": { cs: "Káva" }, "KULINAR": { cs: "Kulinářské výrobky" } } },
+        def attribute name { type: text }
+    ]
+}
+
+def entity brand {
+    // Kmenová entita.
+    description: "Jeden řádek představuje značku Hartlandu v jedné obchodní oblasti."
+    displayLabel: { cs: "Značka" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id          { type: bigint, isKey: true },
+        def attribute business_id { type: bigint },
+        def attribute code        { type: text },
+        def attribute name        { type: text }
+    ]
+}
+
+def entity product_line {
+    // Kmenová entita.
+    description: "Jeden řádek představuje produktovou řadu jedné značky s vlastní horní mezí dohodnuté slevy."
+    displayLabel: { cs: "Produktová řada" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id                      { type: bigint, isKey: true },
+        def attribute brand_id                { type: bigint },
+        def attribute code                    { type: text },
+        def attribute name                    { type: text },
+        def attribute is_premium              { type: bool },
+        def attribute is_professional         { type: bool },
+        def attribute max_agreed_discount_pct { type: { type: decimal, length: 5, precision: 2 } }
+    ]
+}
+
+def entity product {
+    // Kmenová entita.
+    description: "Jeden řádek představuje variantu produktové řady, pod kterou jsou vedeny prodejní položky."
+    displayLabel: { cs: "Produkt" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id              { type: bigint, isKey: true },
+        def attribute product_line_id { type: bigint },
+        def attribute code            { type: text },
+        def attribute name            { type: text }
+    ]
+}
+
+def entity sku {
+    // Kmenová entita.
+    description: "Jeden řádek představuje jednu prodejní položku konkrétního produktu v daném balení."
+    displayLabel: { cs: "Položka" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id                 { type: bigint, isKey: true },
+        def attribute code               { type: text },
+        def attribute product_id         { type: bigint },
+        def attribute name               { type: text },
+        def attribute pack_format { type: text, valueLabels: { "jar": { cs: "Sklenice" }, "refill": { cs: "Doplňovací balení" }, "stick_box": { cs: "Krabička sáčků" }, "bag": { cs: "Sáček" }, "box": { cs: "Krabice" }, "cup": { cs: "Kelímek" }, "pouch": { cs: "Kapsička" }, "tub": { cs: "Dóza" }, "bucket": { cs: "Kbelík" }, "multipack": { cs: "Vícebalení" } } },
+        def attribute net_weight_g       { type: int },
+        def attribute units_per_case     { type: int },
+        def attribute case_weight_kg     { type: { type: decimal, length: 8, precision: 3 } },
+        def attribute shelf_life_days    { type: int },
+        def attribute vat_rate           { type: { type: decimal, length: 5, precision: 2 } },
+        def attribute importance         { type: int },
+        def attribute is_professional    { type: bool },
+        def attribute launched_on        { type: date },
+        def attribute delisted_on        { type: date, optional: true },
+        def attribute launch_document_id { type: bigint, optional: true },
+        def attribute delist_document_id { type: bigint, optional: true }
+    ]
+}
+
+def entity channel_listing {
+    // Kmenová entita.
+    description: "Jeden řádek představuje období a pořadí zalistování položky v kanálu nebo v konkrétním řetězci."
+    displayLabel: { cs: "Zalistování" }
+    attributes: [
+        def attribute id          { type: bigint, isKey: true },
+        def attribute channel { type: text, valueLabels: { "big_retail": { cs: "Velké řetězce" }, "small_retail": { cs: "Tradiční trh" }, "gas_ka": { cs: "Čerpací stanice – klíčoví zákazníci" }, "own_shops": { cs: "Vlastní prodejny" }, "web": { cs: "E-shop" }, "vending": { cs: "Automaty" }, "horeca": { cs: "Gastro" } } },
+        def attribute chain_id    { type: bigint, optional: true },
+        def attribute sku_id      { type: bigint },
+        def attribute valid_from  { type: date },
+        def attribute valid_to    { type: date },
+        def attribute offer_order { type: int }
+    ]
+}
+
+def entity seasonal_exclusion {
+    // Kmenová entita.
+    description: "Jeden řádek určuje měsíc, kdy se pro produktovou řadu potlačují podněty k zalistování, a pro obchodní doporučení se ptejte na podněty."
+    attributes: [
+        def attribute product_line_id { type: bigint, isKey: true },
+        def attribute month_of_year   { type: int, isKey: true }
+    ]
+}

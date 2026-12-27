@@ -1,0 +1,105 @@
+package hartland
+
+model er
+
+def entity employee {
+    description: "Jeden řádek představuje zaměstnance s rolí, organizačním zařazením a údaji o době zaměstnání."
+    displayLabel: { cs: "Zaměstnanec" }
+    labelPlural: "Zaměstnanci"
+    // Faseta celého jména čeká na doložené složení jména a příjmení ze dvou sloupců.
+    // NH-D156 · Kmenová entita.
+    semantics { code: code }
+    attributes: [
+        def attribute id          { type: bigint, isKey: true },
+        def attribute code        { type: text },
+        def attribute first_name  { type: text },
+        def attribute last_name   { type: text },
+        def attribute org_unit_id { type: bigint },
+        def attribute role {
+            type: text,
+            valueLabels: {
+                "rep":                  { cs: "Obchodní zástupce" },
+                "area_manager":         { cs: "Oblastní manažer" },
+                "kam":                  { cs: "Manažer klíčových zákazníků" },
+                "head_of_key_accounts": { cs: "Vedoucí klíčových zákazníků" },
+                "product_manager":      { cs: "Produktový manažer" },
+                "dispatcher":           { cs: "Dispečer" },
+                "buyer":                { cs: "Nákupčí" },
+                "finance":              { cs: "Pracovník financí" },
+                "marketing":            { cs: "Pracovník marketingu" },
+                "management":           { cs: "Vedení společnosti" },
+                "shop_manager":         { cs: "Vedoucí prodejny" }
+            }
+        },
+        def attribute manager_id { type: bigint, optional: true },
+        def attribute hired_on   { type: date },
+        def attribute left_on    { type: date, optional: true }
+    ]
+}
+
+def entity org_unit {
+    description: "Jeden řádek představuje útvar nebo tým centrály ve stromu organizace s evidovaným nákladovým střediskem."
+    displayLabel: { cs: "Organizační útvar" }
+    labelPlural: "Organizační útvary"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id             { type: bigint, isKey: true },
+        def attribute code           { type: text },
+        def attribute name           { type: text },
+        def attribute parent_id      { type: bigint, optional: true },
+        def attribute cost_centre_id { type: bigint }
+    ]
+}
+
+def entity assignment {
+    description: "Jeden řádek představuje časově platné pověření zaměstnance pro oblast, region, zákazníka, produktovou řadu nebo distribuční centrum."
+    displayLabel: { cs: "Pověření" }
+    labelPlural: "Pověření"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute id          { type: bigint, isKey: true },
+        def attribute employee_id { type: bigint },
+        def attribute assignment_type {
+            type: text,
+            valueLabels: {
+                "rep_area":            { cs: "Obchodní zástupce v oblasti" },
+                "area_manager_region": { cs: "Oblastní manažer regionu" },
+                "kam_customer":        { cs: "Manažer klíčového zákazníka" },
+                "pm_line":             { cs: "Produktový manažer řady" },
+                "dispatcher_dc":       { cs: "Dispečer distribučního centra" }
+            }
+        },
+        def attribute area_id         { type: bigint, optional: true },
+        def attribute region_id       { type: bigint, optional: true },
+        def attribute customer_id     { type: bigint, optional: true },
+        def attribute product_line_id { type: bigint, optional: true },
+        def attribute site_id         { type: bigint, optional: true },
+        def attribute valid_from      { type: date, description: "První den platnosti pověření." },
+        def attribute valid_to        { type: date, description: "Poslední den platnosti včetně; 9999-12-31 je otevřený konec." }
+    ]
+}
+
+def entity cost_centre {
+    description: "Jeden řádek představuje evidované středisko centrály s kategorií činnosti a případným provozním místem."
+    displayLabel: { cs: "Nákladové středisko" }
+    labelPlural: "Nákladová střediska"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id   { type: bigint, isKey: true },
+        def attribute code { type: text },
+        def attribute name { type: text },
+        def attribute unit_category {
+            type: text,
+            valueLabels: {
+                "finance_admin": { cs: "Finance a správa" },
+                "supply":        { cs: "Zásobování" },
+                "delivery":      { cs: "Doprava" },
+                "sales":         { cs: "Obchod" },
+                "marketing":     { cs: "Marketing" }
+            }
+        },
+        def attribute site_id { type: bigint, optional: true }
+    ]
+}

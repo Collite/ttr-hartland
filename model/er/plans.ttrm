@@ -1,0 +1,133 @@
+package hartland
+
+model er
+
+def entity sales_plan {
+    description: "Jeden řádek představuje jednu verzi plánu pro cílový měsíc, kanál a produktovou řadu v příslušném obchodním rozsahu."
+    displayLabel: { cs: "Plán prodeje" }
+    labelPlural: "plány prodeje"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute id    { type: bigint, isKey: true },
+        def attribute month { type: date, description: "První den cílového měsíce, na který se plán vztahuje." },
+        def attribute channel {
+            type: text,
+            valueLabels: {
+                "big_retail":   { cs: "Velké řetězce" },
+                "small_retail": { cs: "Tradiční trh" },
+                "gas_ka":       { cs: "Čerpací stanice – klíčoví zákazníci" },
+                "own_shops":    { cs: "Vlastní prodejny" },
+                "web":          { cs: "E-shop" },
+                "vending":      { cs: "Automaty" },
+                "horeca":       { cs: "Gastro" }
+            }
+        },
+        def attribute product_line_id         { type: bigint },
+        def attribute customer_id             { type: bigint, optional: true },
+        def attribute area_id                 { type: bigint, optional: true },
+        def attribute planned_cases           { type: { type: decimal, length: 12, precision: 3 }, description: "Plánované množství v kartonech pro tuto verzi." },
+        def attribute planned_net_revenue_czk { type: { type: decimal, length: 14, precision: 2 }, description: "Plánované čisté tržby v Kč pro tuto verzi." },
+        def attribute version {
+            type: int,
+            description: "Verze 0 je roční plán vydávaný podle kalendářní konvence na konci předchozího roku a verze 1 až 3 jsou průběžné plány z konců měsíců tři, dva a jeden měsíc před cílovým měsícem. Verze 3 je nejbližší výhled. Hodnoty se mezi verzemi nesčítají.",
+            valueLabels: {
+                "0": { cs: "Roční plán (rozpočet)" },
+                "1": { cs: "Průběžný plán tři měsíce dopředu" },
+                "2": { cs: "Průběžný plán dva měsíce dopředu" },
+                "3": { cs: "Průběžný plán jeden měsíc dopředu (nejbližší výhled)" }
+            }
+        }
+    ]
+}
+
+def entity supply_plan {
+    description: "Jeden řádek představuje plánované množství jedné položky pro distribuční centrum a cílový měsíc."
+    displayLabel: { cs: "Plán zásobování" }
+    labelPlural: "plány zásobování"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute month         { type: date, isKey: true, description: "První den cílového měsíce." },
+        def attribute sku_id        { type: bigint, isKey: true },
+        def attribute dc_id         { type: bigint, isKey: true, description: "Místo distribučního centra." },
+        def attribute planned_cases { type: { type: decimal, length: 12, precision: 3 }, description: "Plánované množství v kartonech." }
+    ]
+}
+
+def entity stock_policy {
+    description: "Jeden řádek vymezuje platné minimální a maximální krytí zásob položky ve dnech v daném distribučním centru."
+    displayLabel: { cs: "Pravidlo krytí zásob" }
+    labelPlural: "pravidla krytí zásob"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute id             { type: bigint, isKey: true },
+        def attribute sku_id         { type: bigint },
+        def attribute dc_id          { type: bigint, description: "Místo distribučního centra." },
+        def attribute min_days_cover { type: { type: decimal, length: 5, precision: 1 } },
+        def attribute max_days_cover { type: { type: decimal, length: 5, precision: 1 } },
+        def attribute valid_from     { type: date, description: "První den platnosti včetně." },
+        def attribute valid_to       { type: date, description: "Poslední den platnosti včetně, přičemž 9999-12-31 označuje otevřený konec." }
+    ]
+}
+
+def entity prompt_rule {
+    description: "Jeden řádek představuje časově platné pravidlo pro podnět s parametry, prioritou a odpovědným zaměstnancem."
+    displayLabel: { cs: "Pravidlo podnětu" }
+    labelPlural: "pravidla podnětů"
+    // NH-D156 · Kmenová entita.
+    semantics { code: code }
+    attributes: [
+        def attribute id   { type: bigint, isKey: true },
+        def attribute code { type: text, description: "Kód pravidla, jehož vydání rozliší datum platnosti nebo identifikátor řádku." },
+        def attribute prompt_type {
+            type: text,
+            valueLabels: {
+                "mandatory_promotion":  { cs: "Povinná promoce" },
+                "unsupplied_items":     { cs: "Neodebírané artikly" },
+                "pos_placement":        { cs: "Umístění stojanu" },
+                "competitor_response":  { cs: "Reakce na konkurenci" },
+                "ai_tip":               { cs: "Tip umělé inteligence" },
+                "debt":                 { cs: "Pohledávka po splatnosti" }
+            }
+        },
+        def attribute parameters   { type: text, description: "Parametry pravidla uložené jako text ve formátu JSON." },
+        def attribute priority     { type: int },
+        def attribute is_mandatory { type: bool },
+        def attribute is_adaptable { type: bool },
+        def attribute valid_from   { type: date, description: "První den platnosti včetně." },
+        def attribute valid_to     { type: date, description: "Poslední den platnosti včetně, přičemž 9999-12-31 označuje otevřený konec." },
+        def attribute owner_id     { type: bigint, description: "Zaměstnanec odpovědný za pravidlo." },
+        def attribute document_id  { type: bigint, optional: true }
+    ]
+}
+
+def entity lifecycle_rule {
+    description: "Jeden řádek představuje časově platné pravidlo jednoho druhu pro určitou fázi zákazníka."
+    displayLabel: { cs: "Pravidlo fáze zákazníka" }
+    labelPlural: "pravidla fáze zákazníka"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute phase {
+            type: text,
+            valueLabels: {
+                "potential":  { cs: "Potenciální" },
+                "occasional": { cs: "Příležitostný" },
+                "regular":    { cs: "Pravidelný" },
+                "vip":        { cs: "VIP" },
+                "lost":       { cs: "Ztracený" }
+            }
+        },
+        def attribute rule_kind {
+            type: text,
+            valueLabels: {
+                "contact_frequency": { cs: "Frekvence kontaktu" },
+                "concessions":       { cs: "Povolené ústupky" },
+                "listing_sequence":  { cs: "Pořadí zalistování" }
+            }
+        },
+        def attribute parameters  { type: text, description: "Parametry pravidla uložené jako text ve formátu JSON." },
+        def attribute valid_from  { type: date, description: "První den platnosti včetně." },
+        def attribute valid_to    { type: date, description: "Poslední den platnosti včetně, přičemž 9999-12-31 označuje otevřený konec." },
+        def attribute document_id { type: bigint, optional: true }
+    ]
+}

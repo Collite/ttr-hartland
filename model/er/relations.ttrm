@@ -1,0 +1,296 @@
+package hartland
+
+model er
+
+// Referenční entity
+
+def relation rel_okres_kraj { from: er.entity.okres, to: er.entity.kraj, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.okres_kraj_id_fkey } }
+def relation rel_okres_okres { from: er.entity.okres, to: er.entity.okres, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.okres_parent_okres_id_fkey } }
+def relation rel_site_legal_entity { from: er.entity.site, to: er.entity.legal_entity, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.site_legal_entity_id_fkey } }
+def relation rel_site_okres { from: er.entity.site, to: er.entity.okres, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.site_okres_id_fkey } }
+def relation rel_region_employee { from: er.entity.region, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.region_area_manager_employee_id_fkey } }
+def relation rel_area_region { from: er.entity.area, to: er.entity.region, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.area_region_id_fkey } }
+def relation rel_area_okres_area { from: er.entity.area_okres, to: er.entity.area, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.area_okres_area_id_fkey } }
+// Jedinečnost okres_id omezuje zpětnou vazbu z okresu na nejvýše jeden řádek.
+def relation rel_area_okres_okres { from: er.entity.area_okres, to: er.entity.okres, cardinality: { from: "0..1", to: "1" }, binding: { fk: db.hartland.area_okres_okres_id_fkey } }
+def relation rel_weather_daily_calendar { from: er.entity.weather_daily, to: er.entity.calendar, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.weather_daily_day_fkey } }
+def relation rel_weather_daily_region { from: er.entity.weather_daily, to: er.entity.region, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.weather_daily_region_id_fkey } }
+
+// Organizace
+
+def relation rel_cost_centre_site { from: er.entity.cost_centre, to: er.entity.site, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.cost_centre_site_id_fkey } }
+def relation rel_org_unit_cost_centre { from: er.entity.org_unit, to: er.entity.cost_centre, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.org_unit_cost_centre_id_fkey } }
+def relation rel_org_unit_org_unit { from: er.entity.org_unit, to: er.entity.org_unit, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.org_unit_parent_org_unit_id_fkey } }
+def relation rel_employee_employee { from: er.entity.employee, to: er.entity.employee, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.employee_manager_employee_id_fkey } }
+def relation rel_employee_org_unit { from: er.entity.employee, to: er.entity.org_unit, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.employee_org_unit_id_fkey } }
+def relation rel_assignment_area { from: er.entity.assignment, to: er.entity.area, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.assignment_area_id_fkey } }
+def relation rel_assignment_customer { from: er.entity.assignment, to: er.entity.customer, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.assignment_customer_id_fkey } }
+def relation rel_assignment_employee { from: er.entity.assignment, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.assignment_employee_id_fkey } }
+def relation rel_assignment_product_line { from: er.entity.assignment, to: er.entity.product_line, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.assignment_product_line_id_fkey } }
+def relation rel_assignment_region { from: er.entity.assignment, to: er.entity.region, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.assignment_region_id_fkey } }
+def relation rel_assignment_site { from: er.entity.assignment, to: er.entity.site, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.assignment_site_id_fkey } }
+
+// Zákazníci
+
+def relation rel_store_area { from: er.entity.store, to: er.entity.area, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.store_area_id_fkey } }
+def relation rel_store_chain { from: er.entity.store, to: er.entity.chain, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.store_chain_id_fkey } }
+def relation rel_store_okres { from: er.entity.store, to: er.entity.okres, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.store_okres_id_fkey } }
+def relation rel_customer_chain { from: er.entity.customer, to: er.entity.chain, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.customer_chain_id_fkey } }
+def relation rel_customer_okres { from: er.entity.customer, to: er.entity.okres, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.customer_okres_id_fkey } }
+def relation rel_customer_store { from: er.entity.customer, to: er.entity.store, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.customer_store_id_fkey } }
+def relation rel_delivery_point_customer { from: er.entity.delivery_point, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.delivery_point_customer_id_fkey } }
+def relation rel_delivery_point_site { from: er.entity.delivery_point, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.delivery_point_dc_site_id_fkey } }
+def relation rel_delivery_point_okres { from: er.entity.delivery_point, to: er.entity.okres, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.delivery_point_okres_id_fkey } }
+def relation rel_delivery_point_store { from: er.entity.delivery_point, to: er.entity.store, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.delivery_point_store_id_fkey } }
+def relation rel_lifecycle_phase_customer { from: er.entity.lifecycle_phase, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.lifecycle_phase_customer_id_fkey } }
+def relation rel_competitor_product_competitor { from: er.entity.competitor_product, to: er.entity.competitor, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.competitor_product_competitor_id_fkey } }
+def relation rel_competitor_product_product { from: er.entity.competitor_product, to: er.entity.product, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.competitor_product_equivalent_product_id_fkey } }
+
+// Produkty
+
+def relation rel_brand_business { from: er.entity.brand, to: er.entity.business, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.brand_business_id_fkey } }
+def relation rel_product_line_brand { from: er.entity.product_line, to: er.entity.brand, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.product_line_brand_id_fkey } }
+def relation rel_product_product_line { from: er.entity.product, to: er.entity.product_line, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.product_product_line_id_fkey } }
+// Volitelné dokumenty k vyřazení a uvedení položky. Zpětná navigace patří pouze do oprávněného obchodního modelu.
+def relation rel_sku_document_delist { from: er.entity.sku, to: er.entity.document, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.sku_delist_document_id_fkey } }
+def relation rel_sku_document_launch { from: er.entity.sku, to: er.entity.document, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.sku_launch_document_id_fkey } }
+def relation rel_sku_product { from: er.entity.sku, to: er.entity.product, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.sku_product_id_fkey } }
+def relation rel_channel_listing_chain { from: er.entity.channel_listing, to: er.entity.chain, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.channel_listing_chain_id_fkey } }
+def relation rel_channel_listing_sku { from: er.entity.channel_listing, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.channel_listing_sku_id_fkey } }
+def relation rel_seasonal_exclusion_product_line { from: er.entity.seasonal_exclusion, to: er.entity.product_line, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.seasonal_exclusion_product_line_id_fkey } }
+
+// Objednávky.
+def relation rel_sales_order_customer { from: er.entity.sales_order, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.sales_order_customer_id_fkey } }
+def relation rel_sales_order_site { from: er.entity.sales_order, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.sales_order_dc_site_id_fkey } }
+def relation rel_sales_order_delivery_point { from: er.entity.sales_order, to: er.entity.delivery_point, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.sales_order_delivery_point_id_fkey } }
+def relation rel_sales_order_employee { from: er.entity.sales_order, to: er.entity.employee, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.sales_order_taken_by_employee_id_fkey } }
+def relation rel_sales_order_visit { from: er.entity.sales_order, to: er.entity.visit, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.sales_order_visit_id_fkey } }
+
+def relation rel_sales_order_line_sales_order { from: er.entity.sales_order_line, to: er.entity.sales_order, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.sales_order_line_sales_order_id_fkey } }
+def relation rel_sales_order_line_sku { from: er.entity.sales_order_line, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.sales_order_line_sku_id_fkey } }
+
+def relation rel_sales_order_line_discount_price_agreement { from: er.entity.sales_order_line_discount, to: er.entity.price_agreement, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.sales_order_line_discount_price_agreement_id_fkey } }
+def relation rel_sales_order_line_discount_promotion { from: er.entity.sales_order_line_discount, to: er.entity.promotion, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.sales_order_line_discount_promotion_id_fkey } }
+def relation rel_sales_order_line_discount_sales_order_line { from: er.entity.sales_order_line_discount, to: er.entity.sales_order_line, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.sales_order_line_discount_sales_order_line_id_fkey } }
+
+def relation rel_return_invoice { from: er.entity.return, to: er.entity.invoice, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.return_credit_invoice_id_fkey } }
+def relation rel_return_customer { from: er.entity.return, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.return_customer_id_fkey } }
+def relation rel_return_sales_order_line { from: er.entity.return, to: er.entity.sales_order_line, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.return_sales_order_line_id_fkey } }
+
+// Reklamovaná položka je povinná, požadovaná varianta volitelná.
+def relation rel_return_request_line_customer { from: er.entity.return_request_line, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.return_request_line_rl_customer_sk_fkey } }
+def relation rel_return_request_line_sku_claimed { from: er.entity.return_request_line, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.return_request_line_rl_item_sk_fkey } }
+def relation rel_return_request_line_sku_requested_variant { from: er.entity.return_request_line, to: er.entity.sku, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.return_request_line_rl_requested_variant_sk_fkey } }
+
+// Finance.
+def relation rel_invoice_customer { from: er.entity.invoice, to: er.entity.customer, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.invoice_customer_id_fkey } }
+def relation rel_invoice_legal_entity { from: er.entity.invoice, to: er.entity.legal_entity, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.invoice_legal_entity_id_fkey } }
+def relation rel_invoice_sales_order { from: er.entity.invoice, to: er.entity.sales_order, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.invoice_sales_order_id_fkey } }
+def relation rel_invoice_shipment { from: er.entity.invoice, to: er.entity.shipment, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.invoice_shipment_id_fkey } }
+
+def relation rel_invoice_line_invoice { from: er.entity.invoice_line, to: er.entity.invoice, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.invoice_line_invoice_id_fkey } }
+def relation rel_invoice_line_sales_order_line { from: er.entity.invoice_line, to: er.entity.sales_order_line, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.invoice_line_sales_order_line_id_fkey } }
+
+def relation rel_payment_customer { from: er.entity.payment, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.payment_customer_id_fkey } }
+
+// Jedinečná je dvojice platby a faktury. Každý konec zvlášť dovoluje více přiřazení.
+def relation rel_payment_allocation_invoice { from: er.entity.payment_allocation, to: er.entity.invoice, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.payment_allocation_invoice_id_fkey } }
+def relation rel_payment_allocation_payment { from: er.entity.payment_allocation, to: er.entity.payment, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.payment_allocation_payment_id_fkey } }
+
+def relation rel_dunning_invoice { from: er.entity.dunning, to: er.entity.invoice, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.dunning_invoice_id_fkey } }
+def relation rel_ap_invoice_supplier { from: er.entity.ap_invoice, to: er.entity.supplier, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.ap_invoice_supplier_id_fkey } }
+
+def relation rel_gl_journal_cost_centre { from: er.entity.gl_journal, to: er.entity.cost_centre, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.gl_journal_cost_centre_id_fkey } }
+def relation rel_gl_journal_gl_account { from: er.entity.gl_journal, to: er.entity.gl_account, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.gl_journal_gl_account_id_fkey } }
+def relation rel_gl_journal_product_line { from: er.entity.gl_journal, to: er.entity.product_line, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.gl_journal_product_line_id_fkey } }
+
+def relation rel_supplier_legal_entity { from: er.entity.supplier, to: er.entity.legal_entity, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.supplier_legal_entity_id_fkey } }
+def relation rel_asset_register_cost_centre { from: er.entity.asset_register, to: er.entity.cost_centre, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.asset_register_cost_centre_id_fkey } }
+
+// Ceníky, dohody a podmínky.
+def relation rel_standard_price_list_document { from: er.entity.standard_price_list, to: er.entity.document, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.standard_price_list_document_id_fkey } }
+def relation rel_standard_price_list_employee { from: er.entity.standard_price_list, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.standard_price_list_issued_by_employee_id_fkey } }
+
+def relation rel_standard_price_sku { from: er.entity.standard_price, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.standard_price_sku_id_fkey } }
+def relation rel_standard_price_standard_price_list { from: er.entity.standard_price, to: er.entity.standard_price_list, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.standard_price_standard_price_list_id_fkey } }
+
+def relation rel_channel_price_list_document { from: er.entity.channel_price_list, to: er.entity.document, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.channel_price_list_document_id_fkey } }
+def relation rel_channel_price_channel_price_list { from: er.entity.channel_price, to: er.entity.channel_price_list, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.channel_price_channel_price_list_id_fkey } }
+def relation rel_channel_price_sku { from: er.entity.channel_price, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.channel_price_sku_id_fkey } }
+
+def relation rel_customer_condition_customer { from: er.entity.customer_condition, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.customer_condition_customer_id_fkey } }
+
+def relation rel_price_agreement_employee { from: er.entity.price_agreement, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.price_agreement_agreed_by_employee_id_fkey } }
+def relation rel_price_agreement_customer { from: er.entity.price_agreement, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.price_agreement_customer_id_fkey } }
+def relation rel_price_agreement_product_line { from: er.entity.price_agreement, to: er.entity.product_line, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.price_agreement_product_line_id_fkey } }
+def relation rel_price_agreement_sku { from: er.entity.price_agreement, to: er.entity.sku, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.price_agreement_sku_id_fkey } }
+
+def relation rel_discount_budget_employee { from: er.entity.discount_budget, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.discount_budget_employee_id_fkey } }
+
+// Plány a pravidla.
+def relation rel_sales_plan_area { from: er.entity.sales_plan, to: er.entity.area, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.sales_plan_area_id_fkey } }
+def relation rel_sales_plan_customer { from: er.entity.sales_plan, to: er.entity.customer, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.sales_plan_customer_id_fkey } }
+def relation rel_sales_plan_product_line { from: er.entity.sales_plan, to: er.entity.product_line, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.sales_plan_product_line_id_fkey } }
+
+def relation rel_supply_plan_site { from: er.entity.supply_plan, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.supply_plan_dc_site_id_fkey } }
+def relation rel_supply_plan_sku { from: er.entity.supply_plan, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.supply_plan_sku_id_fkey } }
+
+def relation rel_stock_policy_site { from: er.entity.stock_policy, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.stock_policy_dc_site_id_fkey } }
+def relation rel_stock_policy_sku { from: er.entity.stock_policy, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.stock_policy_sku_id_fkey } }
+
+def relation rel_prompt_rule_document { from: er.entity.prompt_rule, to: er.entity.document, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.prompt_rule_document_id_fkey } }
+def relation rel_prompt_rule_employee { from: er.entity.prompt_rule, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.prompt_rule_owner_employee_id_fkey } }
+def relation rel_lifecycle_rule_document { from: er.entity.lifecycle_rule, to: er.entity.document, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.lifecycle_rule_document_id_fkey } }
+
+// Zásobování
+
+def relation rel_supplier_terms_sku { from: er.entity.supplier_terms, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.supplier_terms_sku_id_fkey } }
+def relation rel_supplier_terms_legal_entity { from: er.entity.supplier_terms, to: er.entity.legal_entity, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.supplier_terms_supplier_entity_id_fkey } }
+
+def relation rel_purchase_order_site { from: er.entity.purchase_order, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.purchase_order_dc_site_id_fkey } }
+def relation rel_purchase_order_legal_entity { from: er.entity.purchase_order, to: er.entity.legal_entity, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.purchase_order_supplier_entity_id_fkey } }
+
+def relation rel_purchase_order_line_purchase_order { from: er.entity.purchase_order_line, to: er.entity.purchase_order, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.purchase_order_line_purchase_order_id_fkey } }
+def relation rel_purchase_order_line_sku { from: er.entity.purchase_order_line, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.purchase_order_line_sku_id_fkey } }
+
+def relation rel_inbound_transport_carrier { from: er.entity.inbound_transport, to: er.entity.carrier, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.inbound_transport_carrier_id_fkey } }
+def relation rel_inbound_transport_site_origin { from: er.entity.inbound_transport, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.inbound_transport_from_site_id_fkey } }
+def relation rel_inbound_transport_site_destination { from: er.entity.inbound_transport, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.inbound_transport_to_site_id_fkey } }
+
+def relation rel_goods_receipt_site { from: er.entity.goods_receipt, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.goods_receipt_dc_site_id_fkey } }
+def relation rel_goods_receipt_inbound_transport { from: er.entity.goods_receipt, to: er.entity.inbound_transport, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.goods_receipt_inbound_transport_id_fkey } }
+def relation rel_goods_receipt_purchase_order { from: er.entity.goods_receipt, to: er.entity.purchase_order, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.goods_receipt_purchase_order_id_fkey } }
+
+def relation rel_goods_receipt_line_goods_receipt { from: er.entity.goods_receipt_line, to: er.entity.goods_receipt, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.goods_receipt_line_goods_receipt_id_fkey } }
+def relation rel_goods_receipt_line_sku { from: er.entity.goods_receipt_line, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.goods_receipt_line_sku_id_fkey } }
+
+def relation rel_stock_day_site { from: er.entity.stock_day, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.stock_day_dc_site_id_fkey } }
+def relation rel_stock_day_sku { from: er.entity.stock_day, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.stock_day_sku_id_fkey } }
+
+def relation rel_stock_movement_site { from: er.entity.stock_movement, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.stock_movement_dc_site_id_fkey } }
+def relation rel_stock_movement_sku { from: er.entity.stock_movement, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.stock_movement_sku_id_fkey } }
+
+def relation rel_stockout_site { from: er.entity.stockout, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.stockout_dc_site_id_fkey } }
+def relation rel_stockout_sku { from: er.entity.stockout, to: er.entity.sku, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.stockout_sku_id_fkey } }
+
+// Doprava
+
+def relation rel_carrier_site { from: er.entity.carrier, to: er.entity.site, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.carrier_dc_site_id_fkey } }
+def relation rel_vehicle_carrier { from: er.entity.vehicle, to: er.entity.carrier, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.vehicle_carrier_id_fkey } }
+
+def relation rel_shipment_site { from: er.entity.shipment, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.shipment_dc_site_id_fkey } }
+def relation rel_shipment_delivery_point { from: er.entity.shipment, to: er.entity.delivery_point, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.shipment_delivery_point_id_fkey } }
+def relation rel_shipment_sales_order { from: er.entity.shipment, to: er.entity.sales_order, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.shipment_sales_order_id_fkey } }
+
+def relation rel_route_carrier { from: er.entity.route, to: er.entity.carrier, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.route_carrier_id_fkey } }
+def relation rel_route_site { from: er.entity.route, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.route_dc_site_id_fkey } }
+def relation rel_route_route { from: er.entity.route, to: er.entity.route, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.route_superseded_by_route_id_fkey } }
+def relation rel_route_vehicle { from: er.entity.route, to: er.entity.vehicle, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.route_vehicle_id_fkey } }
+
+def relation rel_route_stop_delivery_point { from: er.entity.route_stop, to: er.entity.delivery_point, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.route_stop_delivery_point_id_fkey } }
+def relation rel_route_stop_route { from: er.entity.route_stop, to: er.entity.route, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.route_stop_route_id_fkey } }
+def relation rel_route_stop_shipment { from: er.entity.route_stop, to: er.entity.shipment, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.route_stop_shipment_id_fkey } }
+
+def relation rel_delivery_event_route { from: er.entity.delivery_event, to: er.entity.route, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.delivery_event_route_id_fkey } }
+def relation rel_delivery_event_route_stop { from: er.entity.delivery_event, to: er.entity.route_stop, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.delivery_event_route_stop_id_fkey } }
+
+def relation rel_dispatch_case_delivery_event { from: er.entity.dispatch_case, to: er.entity.delivery_event, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.dispatch_case_delivery_event_id_fkey } }
+def relation rel_dispatch_case_employee { from: er.entity.dispatch_case, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.dispatch_case_dispatcher_employee_id_fkey } }
+def relation rel_dc_invoice_site { from: er.entity.dc_invoice, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.dc_invoice_dc_site_id_fkey } }
+
+// Dokumenty a stížnosti
+
+def relation rel_document_customer { from: er.entity.document, to: er.entity.customer, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.document_sender_customer_id_fkey } }
+
+// Stížnosti patří do oprávněného obchodního modelu. Extrakční projekce je vynechává i při zpětné navigaci.
+def relation rel_complaint_customer { from: er.entity.complaint, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.complaint_customer_id_fkey } }
+def relation rel_complaint_document { from: er.entity.complaint, to: er.entity.document, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.complaint_document_id_fkey } }
+def relation rel_complaint_invoice { from: er.entity.complaint, to: er.entity.invoice, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.complaint_invoice_id_fkey } }
+def relation rel_complaint_employee { from: er.entity.complaint, to: er.entity.employee, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.complaint_owner_employee_id_fkey } }
+def relation rel_complaint_sales_order { from: er.entity.complaint, to: er.entity.sales_order, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.complaint_sales_order_id_fkey } }
+def relation rel_complaint_shipment { from: er.entity.complaint, to: er.entity.shipment, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.complaint_shipment_id_fkey } }
+def relation rel_complaint_sku { from: er.entity.complaint, to: er.entity.sku, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.complaint_sku_id_fkey } }
+
+// Vlastní prodejny
+
+def relation rel_menu_item_sku { from: er.entity.menu_item, to: er.entity.sku, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.menu_item_consumes_sku_id_fkey } }
+def relation rel_shop_receipt_site { from: er.entity.shop_receipt, to: er.entity.site, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.shop_receipt_site_id_fkey } }
+
+def relation rel_shop_receipt_line_menu_item { from: er.entity.shop_receipt_line, to: er.entity.menu_item, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.shop_receipt_line_menu_item_id_fkey } }
+def relation rel_shop_receipt_line_shop_receipt { from: er.entity.shop_receipt_line, to: er.entity.shop_receipt, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.shop_receipt_line_shop_receipt_id_fkey } }
+def relation rel_shop_receipt_line_sku { from: er.entity.shop_receipt_line, to: er.entity.sku, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.shop_receipt_line_sku_id_fkey } }
+
+// Terénní prodej
+
+// Cyklické plány návštěv.
+def relation rel_tourplan_customer { from: er.entity.tourplan, to: er.entity.customer, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.tourplan_customer_id_fkey } }
+def relation rel_tourplan_employee { from: er.entity.tourplan, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.tourplan_employee_id_fkey } }
+def relation rel_tourplan_store { from: er.entity.tourplan, to: er.entity.store, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.tourplan_store_id_fkey } }
+
+// Plánované a uskutečněné návštěvy.
+def relation rel_visit_plan_employee { from: er.entity.visit_plan, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.visit_plan_employee_id_fkey } }
+def relation rel_visit_plan_store { from: er.entity.visit_plan, to: er.entity.store, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.visit_plan_store_id_fkey } }
+def relation rel_visit_plan_tourplan { from: er.entity.visit_plan, to: er.entity.tourplan, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.visit_plan_tourplan_id_fkey } }
+
+def relation rel_visit_customer { from: er.entity.visit, to: er.entity.customer, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.visit_customer_id_fkey } }
+def relation rel_visit_employee { from: er.entity.visit, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.visit_employee_id_fkey } }
+def relation rel_visit_store { from: er.entity.visit, to: er.entity.store, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.visit_store_id_fkey } }
+def relation rel_visit_visit_plan { from: er.entity.visit, to: er.entity.visit_plan, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.visit_visit_plan_id_fkey } }
+
+// Pozorování při návštěvě a zjištění o konkurenci.
+def relation rel_visit_observation_product_line { from: er.entity.visit_observation, to: er.entity.product_line, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.visit_observation_product_line_id_fkey } }
+def relation rel_visit_observation_visit { from: er.entity.visit_observation, to: er.entity.visit, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.visit_observation_visit_id_fkey } }
+
+def relation rel_competitor_sighting_competitor { from: er.entity.competitor_sighting, to: er.entity.competitor, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.competitor_sighting_competitor_id_fkey } }
+def relation rel_competitor_sighting_competitor_product { from: er.entity.competitor_sighting, to: er.entity.competitor_product, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.competitor_sighting_competitor_product_id_fkey } }
+def relation rel_competitor_sighting_visit { from: er.entity.competitor_sighting, to: er.entity.visit, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.competitor_sighting_visit_id_fkey } }
+
+// Prodejní materiál a inventarizované vybavení.
+def relation rel_pos_material_product_line { from: er.entity.pos_material, to: er.entity.product_line, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.pos_material_product_line_id_fkey } }
+
+def relation rel_pos_asset_pos_material { from: er.entity.pos_asset, to: er.entity.pos_material, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.pos_asset_pos_material_id_fkey } }
+def relation rel_pos_asset_region { from: er.entity.pos_asset, to: er.entity.region, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.pos_asset_region_id_fkey } }
+
+// Umístění vybavení a schválení zápůjčky jsou dvě samostatné role zaměstnance.
+def relation rel_pos_loan_employee_placed_by { from: er.entity.pos_loan, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.pos_loan_placed_by_employee_id_fkey } }
+def relation rel_pos_loan_employee_approved_by { from: er.entity.pos_loan, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.pos_loan_approved_by_employee_id_fkey } }
+def relation rel_pos_loan_customer { from: er.entity.pos_loan, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.pos_loan_customer_id_fkey } }
+def relation rel_pos_loan_pos_asset { from: er.entity.pos_loan, to: er.entity.pos_asset, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.pos_loan_pos_asset_id_fkey } }
+def relation rel_pos_loan_store { from: er.entity.pos_loan, to: er.entity.store, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.pos_loan_store_id_fkey } }
+
+// Podněty a interní předání materiálu.
+def relation rel_rep_prompt_customer { from: er.entity.rep_prompt, to: er.entity.customer, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.rep_prompt_customer_id_fkey } }
+def relation rel_rep_prompt_employee { from: er.entity.rep_prompt, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.rep_prompt_employee_id_fkey } }
+def relation rel_rep_prompt_prompt_rule { from: er.entity.rep_prompt, to: er.entity.prompt_rule, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.rep_prompt_prompt_rule_id_fkey } }
+def relation rel_rep_prompt_visit { from: er.entity.rep_prompt, to: er.entity.visit, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.rep_prompt_visit_id_fkey } }
+
+def relation rel_pos_handout_pos_material { from: er.entity.pos_handout, to: er.entity.pos_material, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.pos_handout_pos_material_id_fkey } }
+def relation rel_pos_handout_visit { from: er.entity.pos_handout, to: er.entity.visit, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.pos_handout_visit_id_fkey } }
+
+// Marketing
+
+// Kampaně.
+def relation rel_campaign_document { from: er.entity.campaign, to: er.entity.document, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.campaign_document_id_fkey } }
+def relation rel_campaign_employee { from: er.entity.campaign, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.campaign_owner_employee_id_fkey } }
+def relation rel_campaign_product_line { from: er.entity.campaign, to: er.entity.product_line, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.campaign_product_line_id_fkey } }
+
+// Cílová položka, položka v podmínce a zvýhodněná položka jsou samostatné role promoce.
+def relation rel_promotion_campaign { from: er.entity.promotion, to: er.entity.campaign, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.promotion_campaign_id_fkey } }
+def relation rel_promotion_document { from: er.entity.promotion, to: er.entity.document, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.promotion_document_id_fkey } }
+def relation rel_promotion_employee { from: er.entity.promotion, to: er.entity.employee, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.promotion_owner_employee_id_fkey } }
+def relation rel_promotion_product_line { from: er.entity.promotion, to: er.entity.product_line, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.promotion_target_product_line_id_fkey } }
+def relation rel_promotion_sku_target { from: er.entity.promotion, to: er.entity.sku, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.promotion_target_sku_id_fkey } }
+def relation rel_promotion_sku_condition { from: er.entity.promotion, to: er.entity.sku, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.promotion_condition_sku_id_fkey } }
+def relation rel_promotion_sku_reward { from: er.entity.promotion, to: er.entity.sku, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.promotion_reward_sku_id_fkey } }
+
+// Působnost a oba konce evidované dvojice vyloučených promocí.
+def relation rel_promotion_eligibility_promotion { from: er.entity.promotion_eligibility, to: er.entity.promotion, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.promotion_eligibility_promotion_id_fkey } }
+
+def relation rel_promotion_exclusion_promotion_promotion { from: er.entity.promotion_exclusion, to: er.entity.promotion, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.promotion_exclusion_promotion_id_fkey } }
+def relation rel_promotion_exclusion_promotion_excluded { from: er.entity.promotion_exclusion, to: er.entity.promotion, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.promotion_exclusion_excluded_promotion_id_fkey } }
+
+// Výsledky promoce a interní evidence nákladů kampaně.
+def relation rel_promotion_result_promotion { from: er.entity.promotion_result, to: er.entity.promotion, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.promotion_result_promotion_id_fkey } }
+
+def relation rel_campaign_cost_ap_invoice { from: er.entity.campaign_cost, to: er.entity.ap_invoice, cardinality: { from: "0..*", to: "0..1" }, binding: { fk: db.hartland.campaign_cost_ap_invoice_id_fkey } }
+def relation rel_campaign_cost_campaign { from: er.entity.campaign_cost, to: er.entity.campaign, cardinality: { from: "0..*", to: "1" }, binding: { fk: db.hartland.campaign_cost_campaign_id_fkey } }

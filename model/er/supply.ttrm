@@ -1,0 +1,163 @@
+package hartland
+
+model er
+
+def entity purchase_order {
+    description: "Jeden řádek představuje objednávku centrály u jednoho dodavatele pro jedno distribuční centrum."
+    displayLabel: { cs: "Nákupní objednávka" }
+    labelPlural: "Nákupní objednávky"
+    // Transakční entita.
+    semantics { code: code }
+    attributes: [
+        def attribute id           { type: bigint, isKey: true },
+        def attribute code         { type: text },
+        def attribute supplier_id  { type: bigint },
+        def attribute dc_id        { type: bigint },
+        def attribute ordered_on   { type: date },
+        def attribute requested_on { type: date, description: "Požadovaný den dodání objednávky." },
+        def attribute status {
+            type: text,
+            valueLabels: {
+                "open":      { cs: "Otevřená" },
+                "confirmed": { cs: "Potvrzená" },
+                "received":  { cs: "Přijatá" },
+                "cancelled": { cs: "Zrušená" }
+            }
+        },
+        def attribute raised_by {
+            type: text,
+            valueLabels: {
+                "buyer": { cs: "Nákupčí" },
+                "agent": { cs: "Agent" }
+            }
+        }
+    ]
+}
+
+def entity purchase_order_line {
+    description: "Jeden řádek představuje položku nákupní objednávky, na jejíž množství a nákupní cenu se ptejte v kontextu objednávky."
+    // Transakční entita.
+    attributes: [
+        def attribute id                      { type: bigint, isKey: true },
+        def attribute purchase_order_id       { type: bigint },
+        def attribute sku_id                  { type: bigint },
+        def attribute qty_cases               { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute purchase_price_case_czk { type: { type: decimal, length: 14, precision: 2 } }
+    ]
+}
+
+def entity goods_receipt {
+    description: "Jeden řádek zachycuje příjem k nákupní objednávce v distribučním centru v určitém dni."
+    displayLabel: { cs: "Příjemka" }
+    labelPlural: "Příjemky"
+    // Transakční entita.
+    attributes: [
+        def attribute id                   { type: bigint, isKey: true },
+        def attribute purchase_order_id    { type: bigint },
+        def attribute dc_id                { type: bigint },
+        def attribute received_on          { type: date },
+        def attribute inbound_transport_id { type: bigint, optional: true }
+    ]
+}
+
+def entity goods_receipt_line {
+    description: "Jeden řádek představuje přijatou položku a šarži, na které se ptejte v kontextu příjemky."
+    // Transakční entita.
+    attributes: [
+        def attribute id               { type: bigint, isKey: true },
+        def attribute goods_receipt_id { type: bigint },
+        def attribute sku_id           { type: bigint },
+        def attribute qty_cases        { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute batch_code       { type: text },
+        def attribute best_before      { type: date }
+    ]
+}
+
+def entity stock_day {
+    description: "Jeden řádek zachycuje denní stav zásob jedné položky v jednom distribučním centru."
+    displayLabel: { cs: "Stav zásob" }
+    labelPlural: "Stavy zásob"
+    // Transakční entita, denní snímek.
+    attributes: [
+        def attribute sku_id           { type: bigint, isKey: true },
+        def attribute dc_id            { type: bigint, isKey: true },
+        def attribute day              { type: date, isKey: true },
+        def attribute on_hand_cases    { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute reserved_cases   { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute in_transit_cases { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute days_cover       { type: { type: decimal, length: 7, precision: 1 }, optional: true },
+        def attribute below_min        { type: bool },
+        def attribute above_max        { type: bool }
+    ]
+}
+
+def entity stock_movement {
+    description: "Jeden řádek zachycuje jednotlivý pohyb zásoby, pro denní přehled se ptejte na stav zásob a pro detail příjmu na příjemku."
+    // Transakční entita.
+    attributes: [
+        def attribute id     { type: bigint, isKey: true },
+        def attribute sku_id { type: bigint },
+        def attribute dc_id  { type: bigint },
+        def attribute day    { type: date },
+        def attribute movement_type {
+            type: text,
+            valueLabels: {
+                "receipt":   { cs: "Příjem" },
+                "pick":      { cs: "Vychystání" },
+                "transfer":  { cs: "Převod mezi sklady" },
+                "write_off": { cs: "Odpis" },
+                "return_in": { cs: "Vrácení" }
+            }
+        },
+        def attribute qty_cases    { type: { type: decimal, length: 12, precision: 3 }, description: "Znaménko množství určuje směr pohybu." },
+        def attribute source_table { type: text, optional: true },
+        def attribute source_id    { type: bigint, optional: true }
+    ]
+}
+
+def entity stockout {
+    description: "Jeden řádek zachycuje epizodu nedostatku položky v distribučním centru při vychystávání."
+    displayLabel: { cs: "Výpadek zásob" }
+    labelPlural: "Výpadky zásob"
+    // Transakční entita.
+    attributes: [
+        def attribute id               { type: bigint, isKey: true },
+        def attribute sku_id           { type: bigint },
+        def attribute dc_id            { type: bigint },
+        def attribute started_on       { type: date },
+        def attribute ended_on         { type: date, optional: true, description: "První den mimo uzavřenou epizodu, prázdný u otevřené epizody." },
+        def attribute lost_order_lines { type: int }
+    ]
+}
+
+def entity supplier_terms {
+    description: "Jeden řádek zachycuje časově platné dodací parametry dodavatele pro jednu položku."
+    displayLabel: { cs: "Dodavatelská podmínka" }
+    labelPlural: "Dodavatelské podmínky"
+    // Kmenová entita.
+    attributes: [
+        def attribute supplier_id     { type: bigint, isKey: true },
+        def attribute sku_id          { type: bigint, isKey: true },
+        def attribute valid_from      { type: date, isKey: true },
+        def attribute valid_to        { type: date, description: "Poslední den platnosti včetně." },
+        def attribute lead_time_days  { type: int },
+        def attribute min_lot_cases   { type: int },
+        def attribute reliability_pct { type: { type: decimal, length: 5, precision: 2 }, description: "Uložená spolehlivost v procentech." },
+        def attribute sourcing_share  { type: { type: decimal, length: 4, precision: 3 }, description: "Uložený podíl dodavatele jako desetinný zlomek." }
+    ]
+}
+
+def entity inbound_transport {
+    description: "Jeden řádek představuje evidovaný svoz mezi závodem a distribučním centrem v určitém dni."
+    displayLabel: { cs: "Svoz ze závodu" }
+    labelPlural: "Svozy ze závodu"
+    // Transakční entita.
+    attributes: [
+        def attribute id                  { type: bigint, isKey: true },
+        def attribute carrier_id          { type: bigint },
+        def attribute origin_site_id      { type: bigint },
+        def attribute destination_site_id { type: bigint },
+        def attribute day                 { type: date },
+        def attribute recorded_cost_czk   { type: { type: decimal, length: 14, precision: 2 } }
+    ]
+}

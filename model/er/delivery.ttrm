@@ -1,0 +1,223 @@
+package hartland
+
+model er
+
+def entity shipment {
+    description: "Jeden řádek představuje jednu zásilku z prodejní objednávky pro konkrétní místo dodání a eviduje výsledek doručení, pokud je znám."
+    displayLabel: { cs: "Zásilka" }
+    labelPlural: "Zásilky"
+    // Transakční entita.
+    attributes: [
+        def attribute id                { type: bigint, isKey: true },
+        def attribute sales_order_id    { type: bigint },
+        def attribute dc_id             { type: bigint },
+        def attribute delivery_point_id { type: bigint },
+        def attribute planned_day       { type: date, description: "Původní plánovaný den zásilky." },
+        def attribute qty_cases         { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute weight_kg         { type: { type: decimal, length: 10, precision: 1 } },
+        def attribute status {
+            type: text,
+            valueLabels: {
+                "planned":     { cs: "Plánovaná" },
+                "loaded":      { cs: "Naložená" },
+                "delivered":   { cs: "Doručená" },
+                "partial":     { cs: "Částečně doručená" },
+                "failed":      { cs: "Nedoručená" },
+                "rescheduled": { cs: "Přeplánovaná" }
+            }
+        },
+        def attribute delivered_at { type: datetime, optional: true },
+        def attribute otif         { type: bool, optional: true, description: "Výsledek doručení včas a v plném rozsahu; prázdný před vyhodnocením." }
+    ]
+}
+
+def entity route {
+    description: "Jeden řádek představuje jednu verzi plánu jízdy a její evidované výsledky."
+    displayLabel: { cs: "Trasa" }
+    labelPlural: "Trasy"
+    // Transakční entita.
+    attributes: [
+        def attribute id                { type: bigint, isKey: true },
+        def attribute dc_id             { type: bigint },
+        def attribute day               { type: date },
+        def attribute carrier_id        { type: bigint },
+        def attribute vehicle_id        { type: bigint, optional: true },
+        def attribute version           { type: int },
+        def attribute successor_id      { type: bigint, optional: true },
+        def attribute planned_departure { type: datetime },
+        def attribute planned_km        { type: { type: decimal, length: 8, precision: 1 } },
+        def attribute planned_stops     { type: int },
+        def attribute planned_cost_czk  { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute actual_km         { type: { type: decimal, length: 8, precision: 1 }, optional: true },
+        def attribute actual_cost_czk   { type: { type: decimal, length: 14, precision: 2 }, optional: true },
+        def attribute planner {
+            type: text,
+            valueLabels: {
+                "heuristic": { cs: "Heuristika" },
+                "timefold":  { cs: "Plánovací služba" }
+            }
+        },
+        def attribute status {
+            type: text,
+            valueLabels: {
+                "planned":    { cs: "Plánovaná" },
+                "running":    { cs: "Na cestě" },
+                "done":       { cs: "Dokončená" },
+                "superseded": { cs: "Nahrazená" }
+            }
+        }
+    ]
+}
+
+def entity route_stop {
+    description: "Jeden řádek představuje zastávku jedné verze trasy pro danou zásilku s oknem a případným výsledkem."
+    displayLabel: { cs: "Zastávka trasy" }
+    labelPlural: "Zastávky trasy"
+    // Transakční entita.
+    attributes: [
+        def attribute id                { type: bigint, isKey: true },
+        def attribute route_id          { type: bigint },
+        def attribute sequence          { type: int, description: "Pořadí zastávky, jedinečné v rámci jedné verze trasy." },
+        def attribute shipment_id       { type: bigint },
+        def attribute delivery_point_id { type: bigint },
+        def attribute planned_arrival   { type: datetime },
+        def attribute window_from       { type: time, optional: true, description: "Začátek okna v místním čase." },
+        def attribute window_to         { type: time, optional: true, description: "Konec okna v místním čase." },
+        def attribute actual_arrival    { type: datetime, optional: true },
+        def attribute status {
+            type: text,
+            valueLabels: {
+                "planned":   { cs: "Plánováno" },
+                "delivered": { cs: "Doručeno" },
+                "late":      { cs: "Doručeno pozdě" },
+                "failed":    { cs: "Nedoručeno" },
+                "moved":     { cs: "Přesunuto" }
+            }
+        }
+    ]
+}
+
+def entity delivery_event {
+    description: "Jeden řádek zachycuje nahlášenou událost v konkrétním okamžiku a případně na konkrétní zastávce."
+    displayLabel: { cs: "Událost na trase" }
+    labelPlural: "Události na trase"
+    // Transakční entita.
+    attributes: [
+        def attribute id            { type: bigint, isKey: true },
+        def attribute route_id      { type: bigint },
+        def attribute route_stop_id { type: bigint, optional: true },
+        def attribute occurred_at   { type: datetime },
+        def attribute event_type {
+            type: text,
+            valueLabels: {
+                "breakdown":    { cs: "Porucha vozidla" },
+                "late":         { cs: "Zpoždění" },
+                "no_show":      { cs: "Dopravce nepřijel" },
+                "road_closure": { cs: "Uzavírka" },
+                "refused":      { cs: "Zákazník odmítl převzetí" },
+                "short_picked": { cs: "Neúplné vychystání" },
+                "weather":      { cs: "Počasí" }
+            }
+        },
+        def attribute severity {
+            type: text,
+            valueLabels: {
+                "low":    { cs: "Nízká" },
+                "medium": { cs: "Střední" },
+                "high":   { cs: "Vysoká" }
+            }
+        },
+        // Text události čeká na deklaraci původního sloupce description (ttr-core#353).
+        def attribute reported_by {
+            type: text,
+            valueLabels: {
+                "driver":     { cs: "Řidič" },
+                "customer":   { cs: "Zákazník" },
+                "dispatcher": { cs: "Dispečer" }
+            }
+        }
+    ]
+}
+
+def entity dispatch_case {
+    description: "Jeden řádek zachycuje řešení události na trase dispečerem."
+    displayLabel: { cs: "Dispečerský případ" }
+    labelPlural: "Dispečerské případy"
+    // Transakční entita.
+    attributes: [
+        def attribute id                { type: bigint, isKey: true },
+        def attribute delivery_event_id { type: bigint },
+        def attribute opened_at         { type: datetime },
+        def attribute closed_at         { type: datetime, optional: true },
+        def attribute dispatcher_id     { type: bigint },
+        def attribute resolution {
+            type: text,
+            valueLabels: {
+                "reroute":      { cs: "Přesměrování" },
+                "next_day":     { cs: "Přesun na další den" },
+                "swap_carrier": { cs: "Výměna dopravce" },
+                "partial":      { cs: "Částečné doručení" }
+            }
+        },
+        def attribute extra_cost_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute stops_moved    { type: int },
+        def attribute stops_slipped  { type: int },
+        def attribute note           { type: text, optional: true }
+    ]
+}
+
+def entity carrier {
+    description: "Jeden řádek představuje smluvního dopravce s evidovanými sazbami a případným přiřazením k distribučnímu centru."
+    displayLabel: { cs: "Dopravce" }
+    labelPlural: "Dopravci"
+    // Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id                { type: bigint, isKey: true },
+        def attribute code              { type: text },
+        def attribute name              { type: text },
+        def attribute dc_id             { type: bigint, optional: true },
+        def attribute base_rate_czk     { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute rate_per_km_czk   { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute rate_per_stop_czk { type: { type: decimal, length: 14, precision: 2 } }
+    ]
+}
+
+def entity vehicle {
+    description: "Jeden řádek představuje vozidlo jednoho dopravce s registrační značkou, třídou a kapacitou."
+    displayLabel: { cs: "Vozidlo" }
+    labelPlural: "Vozidla"
+    // Kmenová entita.
+    semantics { code: plate }
+    attributes: [
+        def attribute id         { type: bigint, isKey: true },
+        def attribute carrier_id { type: bigint },
+        def attribute plate      { type: text },
+        def attribute vehicle_class {
+            type: text,
+            valueLabels: {
+                "van":        { cs: "Dodávka" },
+                "truck_7_5t": { cs: "Nákladní 7,5 t" },
+                "truck_12t":  { cs: "Nákladní 12 t" }
+            }
+        },
+        def attribute capacity_cases { type: int },
+        def attribute capacity_kg    { type: int }
+    ]
+}
+
+def entity dc_invoice {
+    description: "Jeden řádek zachycuje měsíční vyúčtování skladové služby distribučního centra."
+    displayLabel: { cs: "Faktura distribučního centra" }
+    labelPlural: "Faktury distribučního centra"
+    // Transakční entita.
+    attributes: [
+        def attribute id                { type: bigint, isKey: true },
+        def attribute dc_id             { type: bigint },
+        def attribute month             { type: date, description: "První den vyúčtovaného měsíce." },
+        def attribute fixed_amount_czk  { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute cases_handled     { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute rate_per_case_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute amount_czk        { type: { type: decimal, length: 14, precision: 2 } }
+    ]
+}
