@@ -1,0 +1,931 @@
+package hartland
+
+model binding
+
+def er2db_entity calendar_map { entity: er.entity.calendar, target: { table: db.hartland.calendar } }
+def er2db_attribute calendar_day_map { attribute: er.entity.calendar.day, target: { column: db.hartland.calendar.day } }
+def er2db_attribute calendar_year_map { attribute: er.entity.calendar.year, target: { column: db.hartland.calendar.year } }
+def er2db_attribute calendar_quarter_map { attribute: er.entity.calendar.quarter, target: { column: db.hartland.calendar.quarter } }
+def er2db_attribute calendar_month_map { attribute: er.entity.calendar.month, target: { column: db.hartland.calendar.month } }
+def er2db_attribute calendar_iso_week_map { attribute: er.entity.calendar.iso_week, target: { column: db.hartland.calendar.week } }
+def er2db_attribute calendar_iso_year_map { attribute: er.entity.calendar.iso_year, target: { column: db.hartland.calendar.iso_year } }
+def er2db_attribute calendar_weekday_map { attribute: er.entity.calendar.weekday, target: { column: db.hartland.calendar.weekday } }
+def er2db_attribute calendar_weekday_name_map { attribute: er.entity.calendar.weekday_name, target: { column: db.hartland.calendar.weekday_cs } }
+def er2db_attribute calendar_is_working_day_map { attribute: er.entity.calendar.is_working_day, target: { column: db.hartland.calendar.is_working_day } }
+def er2db_attribute calendar_holiday_name_map { attribute: er.entity.calendar.holiday_name, target: { column: db.hartland.calendar.holiday_cs } }
+def er2db_attribute calendar_season_map { attribute: er.entity.calendar.season, target: { column: db.hartland.calendar.season } }
+
+def er2db_entity region_map { entity: er.entity.region, target: { table: db.hartland.region } }
+def er2db_attribute region_id_map { attribute: er.entity.region.id, target: { column: db.hartland.region.region_id } }
+def er2db_attribute region_code_map { attribute: er.entity.region.code, target: { column: db.hartland.region.code } }
+def er2db_attribute region_name_map { attribute: er.entity.region.name, target: { column: db.hartland.region.name } }
+def er2db_attribute region_area_manager_id_map { attribute: er.entity.region.area_manager_id, target: { column: db.hartland.region.area_manager_employee_id } }
+
+def er2db_entity kraj_map { entity: er.entity.kraj, target: { table: db.hartland.kraj } }
+def er2db_attribute kraj_id_map { attribute: er.entity.kraj.id, target: { column: db.hartland.kraj.kraj_id } }
+def er2db_attribute kraj_code_map { attribute: er.entity.kraj.code, target: { column: db.hartland.kraj.code } }
+def er2db_attribute kraj_name_map { attribute: er.entity.kraj.name, target: { column: db.hartland.kraj.name } }
+
+def er2db_entity okres_map { entity: er.entity.okres, target: { table: db.hartland.okres } }
+def er2db_attribute okres_id_map { attribute: er.entity.okres.id, target: { column: db.hartland.okres.okres_id } }
+def er2db_attribute okres_code_map { attribute: er.entity.okres.code, target: { column: db.hartland.okres.code } }
+def er2db_attribute okres_name_map { attribute: er.entity.okres.name, target: { column: db.hartland.okres.name } }
+def er2db_attribute okres_kraj_id_map { attribute: er.entity.okres.kraj_id, target: { column: db.hartland.okres.kraj_id } }
+def er2db_attribute okres_parent_id_map { attribute: er.entity.okres.parent_id, target: { column: db.hartland.okres.parent_okres_id } }
+def er2db_attribute okres_affluence_index_map { attribute: er.entity.okres.affluence_index, target: { column: db.hartland.okres.affluence_index } }
+def er2db_attribute okres_population_map { attribute: er.entity.okres.population, target: { column: db.hartland.okres.population } }
+
+def er2db_entity area_map { entity: er.entity.area, target: { table: db.hartland.area } }
+def er2db_attribute area_id_map { attribute: er.entity.area.id, target: { column: db.hartland.area.area_id } }
+def er2db_attribute area_code_map { attribute: er.entity.area.code, target: { column: db.hartland.area.code } }
+def er2db_attribute area_name_map { attribute: er.entity.area.name, target: { column: db.hartland.area.name } }
+def er2db_attribute area_region_id_map { attribute: er.entity.area.region_id, target: { column: db.hartland.area.region_id } }
+
+def er2db_entity area_okres_map { entity: er.entity.area_okres, target: { table: db.hartland.area_okres } }
+def er2db_attribute area_okres_area_id_map { attribute: er.entity.area_okres.area_id, target: { column: db.hartland.area_okres.area_id } }
+def er2db_attribute area_okres_okres_id_map { attribute: er.entity.area_okres.okres_id, target: { column: db.hartland.area_okres.okres_id } }
+
+def er2db_entity weather_daily_map { entity: er.entity.weather_daily, target: { table: db.hartland.weather_daily } }
+def er2db_attribute weather_daily_region_id_map { attribute: er.entity.weather_daily.region_id, target: { column: db.hartland.weather_daily.region_id } }
+def er2db_attribute weather_daily_day_map { attribute: er.entity.weather_daily.day, target: { column: db.hartland.weather_daily.day } }
+def er2db_attribute weather_daily_temp_mean_c_map { attribute: er.entity.weather_daily.temp_mean_c, target: { column: db.hartland.weather_daily.temp_mean_c } }
+def er2db_attribute weather_daily_precip_mm_map { attribute: er.entity.weather_daily.precip_mm, target: { column: db.hartland.weather_daily.precip_mm } }
+def er2db_attribute weather_daily_has_snow_map { attribute: er.entity.weather_daily.has_snow, target: { column: db.hartland.weather_daily.snow } }
+def er2db_attribute weather_daily_is_severe_map { attribute: er.entity.weather_daily.is_severe, target: { column: db.hartland.weather_daily.severe } }
+
+def er2db_entity site_map { entity: er.entity.site, target: { table: db.hartland.site } }
+def er2db_attribute site_id_map { attribute: er.entity.site.id, target: { column: db.hartland.site.site_id } }
+def er2db_attribute site_code_map { attribute: er.entity.site.code, target: { column: db.hartland.site.code } }
+def er2db_attribute site_name_map { attribute: er.entity.site.name, target: { column: db.hartland.site.name } }
+def er2db_attribute site_site_type_map { attribute: er.entity.site.site_type, target: { column: db.hartland.site.kind } }
+def er2db_attribute site_legal_entity_id_map { attribute: er.entity.site.legal_entity_id, target: { column: db.hartland.site.legal_entity_id } }
+def er2db_attribute site_town_map { attribute: er.entity.site.town, target: { column: db.hartland.site.town } }
+def er2db_attribute site_okres_id_map { attribute: er.entity.site.okres_id, target: { column: db.hartland.site.okres_id } }
+def er2db_attribute site_lat_map { attribute: er.entity.site.lat, target: { column: db.hartland.site.lat } }
+def er2db_attribute site_lon_map { attribute: er.entity.site.lon, target: { column: db.hartland.site.lon } }
+
+def er2db_entity legal_entity_map { entity: er.entity.legal_entity, target: { table: db.hartland.legal_entity } }
+def er2db_attribute legal_entity_id_map { attribute: er.entity.legal_entity.id, target: { column: db.hartland.legal_entity.legal_entity_id } }
+def er2db_attribute legal_entity_code_map { attribute: er.entity.legal_entity.code, target: { column: db.hartland.legal_entity.code } }
+def er2db_attribute legal_entity_name_map { attribute: er.entity.legal_entity.name, target: { column: db.hartland.legal_entity.name } }
+def er2db_attribute legal_entity_ico_map { attribute: er.entity.legal_entity.ico, target: { column: db.hartland.legal_entity.ico } }
+def er2db_attribute legal_entity_company_role_map { attribute: er.entity.legal_entity.company_role, target: { column: db.hartland.legal_entity.role } }
+
+def er2db_entity employee_map { entity: er.entity.employee, target: { table: db.hartland.employee } }
+def er2db_attribute employee_id_map { attribute: er.entity.employee.id, target: { column: db.hartland.employee.employee_id } }
+def er2db_attribute employee_code_map { attribute: er.entity.employee.code, target: { column: db.hartland.employee.code } }
+def er2db_attribute employee_first_name_map { attribute: er.entity.employee.first_name, target: { column: db.hartland.employee.first_name } }
+def er2db_attribute employee_last_name_map { attribute: er.entity.employee.last_name, target: { column: db.hartland.employee.last_name } }
+def er2db_attribute employee_org_unit_id_map { attribute: er.entity.employee.org_unit_id, target: { column: db.hartland.employee.org_unit_id } }
+def er2db_attribute employee_role_map { attribute: er.entity.employee.role, target: { column: db.hartland.employee.role } }
+def er2db_attribute employee_manager_id_map { attribute: er.entity.employee.manager_id, target: { column: db.hartland.employee.manager_employee_id } }
+def er2db_attribute employee_hired_on_map { attribute: er.entity.employee.hired_on, target: { column: db.hartland.employee.hired_on } }
+def er2db_attribute employee_left_on_map { attribute: er.entity.employee.left_on, target: { column: db.hartland.employee.left_on } }
+
+def er2db_entity org_unit_map { entity: er.entity.org_unit, target: { table: db.hartland.org_unit } }
+def er2db_attribute org_unit_id_map { attribute: er.entity.org_unit.id, target: { column: db.hartland.org_unit.org_unit_id } }
+def er2db_attribute org_unit_code_map { attribute: er.entity.org_unit.code, target: { column: db.hartland.org_unit.code } }
+def er2db_attribute org_unit_name_map { attribute: er.entity.org_unit.name, target: { column: db.hartland.org_unit.name } }
+def er2db_attribute org_unit_parent_id_map { attribute: er.entity.org_unit.parent_id, target: { column: db.hartland.org_unit.parent_org_unit_id } }
+def er2db_attribute org_unit_cost_centre_id_map { attribute: er.entity.org_unit.cost_centre_id, target: { column: db.hartland.org_unit.cost_centre_id } }
+
+def er2db_entity assignment_map { entity: er.entity.assignment, target: { table: db.hartland.assignment } }
+def er2db_attribute assignment_id_map { attribute: er.entity.assignment.id, target: { column: db.hartland.assignment.assignment_id } }
+def er2db_attribute assignment_employee_id_map { attribute: er.entity.assignment.employee_id, target: { column: db.hartland.assignment.employee_id } }
+def er2db_attribute assignment_assignment_type_map { attribute: er.entity.assignment.assignment_type, target: { column: db.hartland.assignment.kind } }
+def er2db_attribute assignment_area_id_map { attribute: er.entity.assignment.area_id, target: { column: db.hartland.assignment.area_id } }
+def er2db_attribute assignment_region_id_map { attribute: er.entity.assignment.region_id, target: { column: db.hartland.assignment.region_id } }
+def er2db_attribute assignment_customer_id_map { attribute: er.entity.assignment.customer_id, target: { column: db.hartland.assignment.customer_id } }
+def er2db_attribute assignment_product_line_id_map { attribute: er.entity.assignment.product_line_id, target: { column: db.hartland.assignment.product_line_id } }
+def er2db_attribute assignment_site_id_map { attribute: er.entity.assignment.site_id, target: { column: db.hartland.assignment.site_id } }
+def er2db_attribute assignment_valid_from_map { attribute: er.entity.assignment.valid_from, target: { column: db.hartland.assignment.valid_from } }
+def er2db_attribute assignment_valid_to_map { attribute: er.entity.assignment.valid_to, target: { column: db.hartland.assignment.valid_to } }
+
+def er2db_entity cost_centre_map { entity: er.entity.cost_centre, target: { table: db.hartland.cost_centre } }
+def er2db_attribute cost_centre_id_map { attribute: er.entity.cost_centre.id, target: { column: db.hartland.cost_centre.cost_centre_id } }
+def er2db_attribute cost_centre_code_map { attribute: er.entity.cost_centre.code, target: { column: db.hartland.cost_centre.code } }
+def er2db_attribute cost_centre_name_map { attribute: er.entity.cost_centre.name, target: { column: db.hartland.cost_centre.name } }
+def er2db_attribute cost_centre_unit_category_map { attribute: er.entity.cost_centre.unit_category, target: { column: db.hartland.cost_centre.unit } }
+def er2db_attribute cost_centre_site_id_map { attribute: er.entity.cost_centre.site_id, target: { column: db.hartland.cost_centre.site_id } }
+
+def er2db_entity business_map { entity: er.entity.business, target: { table: db.hartland.business } }
+def er2db_attribute business_id_map { attribute: er.entity.business.id, target: { column: db.hartland.business.business_id } }
+def er2db_attribute business_code_map { attribute: er.entity.business.code, target: { column: db.hartland.business.code } }
+def er2db_attribute business_name_map { attribute: er.entity.business.name, target: { column: db.hartland.business.name } }
+
+def er2db_entity brand_map { entity: er.entity.brand, target: { table: db.hartland.brand } }
+def er2db_attribute brand_id_map { attribute: er.entity.brand.id, target: { column: db.hartland.brand.brand_id } }
+def er2db_attribute brand_business_id_map { attribute: er.entity.brand.business_id, target: { column: db.hartland.brand.business_id } }
+def er2db_attribute brand_code_map { attribute: er.entity.brand.code, target: { column: db.hartland.brand.code } }
+def er2db_attribute brand_name_map { attribute: er.entity.brand.name, target: { column: db.hartland.brand.name } }
+
+def er2db_entity product_line_map { entity: er.entity.product_line, target: { table: db.hartland.product_line } }
+def er2db_attribute product_line_id_map { attribute: er.entity.product_line.id, target: { column: db.hartland.product_line.product_line_id } }
+def er2db_attribute product_line_brand_id_map { attribute: er.entity.product_line.brand_id, target: { column: db.hartland.product_line.brand_id } }
+def er2db_attribute product_line_code_map { attribute: er.entity.product_line.code, target: { column: db.hartland.product_line.code } }
+def er2db_attribute product_line_name_map { attribute: er.entity.product_line.name, target: { column: db.hartland.product_line.name } }
+def er2db_attribute product_line_is_premium_map { attribute: er.entity.product_line.is_premium, target: { column: db.hartland.product_line.is_premium } }
+def er2db_attribute product_line_is_professional_map { attribute: er.entity.product_line.is_professional, target: { column: db.hartland.product_line.is_professional } }
+def er2db_attribute product_line_max_agreed_discount_pct_map { attribute: er.entity.product_line.max_agreed_discount_pct, target: { column: db.hartland.product_line.max_agreed_discount_pct } }
+
+def er2db_entity product_map { entity: er.entity.product, target: { table: db.hartland.product } }
+def er2db_attribute product_id_map { attribute: er.entity.product.id, target: { column: db.hartland.product.product_id } }
+def er2db_attribute product_product_line_id_map { attribute: er.entity.product.product_line_id, target: { column: db.hartland.product.product_line_id } }
+def er2db_attribute product_code_map { attribute: er.entity.product.code, target: { column: db.hartland.product.code } }
+def er2db_attribute product_name_map { attribute: er.entity.product.name, target: { column: db.hartland.product.name } }
+
+def er2db_entity sku_map { entity: er.entity.sku, target: { table: db.hartland.sku } }
+def er2db_attribute sku_id_map { attribute: er.entity.sku.id, target: { column: db.hartland.sku.sku_id } }
+def er2db_attribute sku_code_map { attribute: er.entity.sku.code, target: { column: db.hartland.sku.sku_code } }
+def er2db_attribute sku_product_id_map { attribute: er.entity.sku.product_id, target: { column: db.hartland.sku.product_id } }
+def er2db_attribute sku_name_map { attribute: er.entity.sku.name, target: { column: db.hartland.sku.name } }
+def er2db_attribute sku_pack_format_map { attribute: er.entity.sku.pack_format, target: { column: db.hartland.sku.pack_format } }
+def er2db_attribute sku_net_weight_g_map { attribute: er.entity.sku.net_weight_g, target: { column: db.hartland.sku.net_weight_g } }
+def er2db_attribute sku_units_per_case_map { attribute: er.entity.sku.units_per_case, target: { column: db.hartland.sku.units_per_case } }
+def er2db_attribute sku_case_weight_kg_map { attribute: er.entity.sku.case_weight_kg, target: { column: db.hartland.sku.case_weight_kg } }
+def er2db_attribute sku_shelf_life_days_map { attribute: er.entity.sku.shelf_life_days, target: { column: db.hartland.sku.shelf_life_days } }
+def er2db_attribute sku_vat_rate_map { attribute: er.entity.sku.vat_rate, target: { column: db.hartland.sku.vat_rate } }
+def er2db_attribute sku_importance_map { attribute: er.entity.sku.importance, target: { column: db.hartland.sku.importance } }
+def er2db_attribute sku_is_professional_map { attribute: er.entity.sku.is_professional, target: { column: db.hartland.sku.is_professional } }
+def er2db_attribute sku_launched_on_map { attribute: er.entity.sku.launched_on, target: { column: db.hartland.sku.launched_on } }
+def er2db_attribute sku_delisted_on_map { attribute: er.entity.sku.delisted_on, target: { column: db.hartland.sku.delisted_on } }
+def er2db_attribute sku_launch_document_id_map { attribute: er.entity.sku.launch_document_id, target: { column: db.hartland.sku.launch_document_id } }
+def er2db_attribute sku_delist_document_id_map { attribute: er.entity.sku.delist_document_id, target: { column: db.hartland.sku.delist_document_id } }
+
+def er2db_entity channel_listing_map { entity: er.entity.channel_listing, target: { table: db.hartland.channel_listing } }
+def er2db_attribute channel_listing_id_map { attribute: er.entity.channel_listing.id, target: { column: db.hartland.channel_listing.channel_listing_id } }
+def er2db_attribute channel_listing_channel_map { attribute: er.entity.channel_listing.channel, target: { column: db.hartland.channel_listing.channel } }
+def er2db_attribute channel_listing_chain_id_map { attribute: er.entity.channel_listing.chain_id, target: { column: db.hartland.channel_listing.chain_id } }
+def er2db_attribute channel_listing_sku_id_map { attribute: er.entity.channel_listing.sku_id, target: { column: db.hartland.channel_listing.sku_id } }
+def er2db_attribute channel_listing_valid_from_map { attribute: er.entity.channel_listing.valid_from, target: { column: db.hartland.channel_listing.valid_from } }
+def er2db_attribute channel_listing_valid_to_map { attribute: er.entity.channel_listing.valid_to, target: { column: db.hartland.channel_listing.valid_to } }
+def er2db_attribute channel_listing_offer_order_map { attribute: er.entity.channel_listing.offer_order, target: { column: db.hartland.channel_listing.listing_sequence } }
+
+def er2db_entity seasonal_exclusion_map { entity: er.entity.seasonal_exclusion, target: { table: db.hartland.seasonal_exclusion } }
+def er2db_attribute seasonal_exclusion_product_line_id_map { attribute: er.entity.seasonal_exclusion.product_line_id, target: { column: db.hartland.seasonal_exclusion.product_line_id } }
+def er2db_attribute seasonal_exclusion_month_of_year_map { attribute: er.entity.seasonal_exclusion.month_of_year, target: { column: db.hartland.seasonal_exclusion.month_of_year } }
+
+def er2db_entity customer_map { entity: er.entity.customer, target: { table: db.hartland.customer } }
+def er2db_attribute customer_id_map { attribute: er.entity.customer.id, target: { column: db.hartland.customer.customer_id } }
+def er2db_attribute customer_code_map { attribute: er.entity.customer.code, target: { column: db.hartland.customer.code } }
+def er2db_attribute customer_name_map { attribute: er.entity.customer.name, target: { column: db.hartland.customer.name } }
+def er2db_attribute customer_channel_map { attribute: er.entity.customer.channel, target: { column: db.hartland.customer.channel } }
+def er2db_attribute customer_sub_channel_map { attribute: er.entity.customer.sub_channel, target: { column: db.hartland.customer.sub_channel } }
+def er2db_attribute customer_chain_id_map { attribute: er.entity.customer.chain_id, target: { column: db.hartland.customer.chain_id } }
+def er2db_attribute customer_store_id_map { attribute: er.entity.customer.store_id, target: { column: db.hartland.customer.store_id } }
+def er2db_attribute customer_okres_id_map { attribute: er.entity.customer.okres_id, target: { column: db.hartland.customer.okres_id } }
+def er2db_attribute customer_legal_form_map { attribute: er.entity.customer.legal_form, target: { column: db.hartland.customer.legal_form } }
+def er2db_attribute customer_vat_id_map { attribute: er.entity.customer.vat_id, target: { column: db.hartland.customer.vat_id } }
+def er2db_attribute customer_payment_terms_days_map { attribute: er.entity.customer.payment_terms_days, target: { column: db.hartland.customer.payment_terms_days } }
+def er2db_attribute customer_credit_limit_map { attribute: er.entity.customer.credit_limit, target: { column: db.hartland.customer.credit_limit } }
+def er2db_attribute customer_price_list_channel_map { attribute: er.entity.customer.price_list_channel, target: { column: db.hartland.customer.price_list_channel } }
+def er2db_attribute customer_relationship_from_map { attribute: er.entity.customer.relationship_from, target: { column: db.hartland.customer.since } }
+def er2db_attribute customer_relationship_to_map { attribute: er.entity.customer.relationship_to, target: { column: db.hartland.customer.until } }
+def er2db_attribute customer_status_map { attribute: er.entity.customer.status, target: { column: db.hartland.customer.status } }
+
+def er2db_entity store_map { entity: er.entity.store, target: { table: db.hartland.store } }
+def er2db_attribute store_id_map { attribute: er.entity.store.id, target: { column: db.hartland.store.store_id } }
+def er2db_attribute store_osm_id_map { attribute: er.entity.store.osm_id, target: { column: db.hartland.store.osm_id } }
+def er2db_attribute store_name_map { attribute: er.entity.store.name, target: { column: db.hartland.store.name } }
+def er2db_attribute store_osm_brand_map { attribute: er.entity.store.osm_brand, target: { column: db.hartland.store.brand } }
+def er2db_attribute store_chain_id_map { attribute: er.entity.store.chain_id, target: { column: db.hartland.store.chain_id } }
+def er2db_attribute store_store_class_map { attribute: er.entity.store.store_class, target: { column: db.hartland.store.store_class } }
+def er2db_attribute store_size_class_map { attribute: er.entity.store.size_class, target: { column: db.hartland.store.size_class } }
+def er2db_attribute store_street_type_map { attribute: er.entity.store.street_type, target: { column: db.hartland.store.street_type } }
+def er2db_attribute store_weekly_hours_map { attribute: er.entity.store.weekly_hours, target: { column: db.hartland.store.weekly_hours } }
+def er2db_attribute store_sunday_open_map { attribute: er.entity.store.sunday_open, target: { column: db.hartland.store.sunday_open } }
+def er2db_attribute store_lat_map { attribute: er.entity.store.lat, target: { column: db.hartland.store.lat } }
+def er2db_attribute store_lon_map { attribute: er.entity.store.lon, target: { column: db.hartland.store.lon } }
+def er2db_attribute store_street_map { attribute: er.entity.store.street, target: { column: db.hartland.store.street } }
+def er2db_attribute store_town_map { attribute: er.entity.store.town, target: { column: db.hartland.store.town } }
+def er2db_attribute store_postcode_map { attribute: er.entity.store.postcode, target: { column: db.hartland.store.postcode } }
+def er2db_attribute store_okres_id_map { attribute: er.entity.store.okres_id, target: { column: db.hartland.store.okres_id } }
+def er2db_attribute store_area_id_map { attribute: er.entity.store.area_id, target: { column: db.hartland.store.area_id } }
+def er2db_attribute store_opened_on_map { attribute: er.entity.store.opened_on, target: { column: db.hartland.store.opened_on } }
+def er2db_attribute store_closed_on_map { attribute: er.entity.store.closed_on, target: { column: db.hartland.store.closed_on } }
+
+def er2db_entity chain_map { entity: er.entity.chain, target: { table: db.hartland.chain } }
+def er2db_attribute chain_id_map { attribute: er.entity.chain.id, target: { column: db.hartland.chain.chain_id } }
+def er2db_attribute chain_code_map { attribute: er.entity.chain.code, target: { column: db.hartland.chain.code } }
+def er2db_attribute chain_name_map { attribute: er.entity.chain.name, target: { column: db.hartland.chain.name } }
+def er2db_attribute chain_chain_type_map { attribute: er.entity.chain.chain_type, target: { column: db.hartland.chain.kind } }
+def er2db_attribute chain_is_key_account_map { attribute: er.entity.chain.is_key_account, target: { column: db.hartland.chain.is_key_account } }
+
+def er2db_entity delivery_point_map { entity: er.entity.delivery_point, target: { table: db.hartland.delivery_point } }
+def er2db_attribute delivery_point_id_map { attribute: er.entity.delivery_point.id, target: { column: db.hartland.delivery_point.delivery_point_id } }
+def er2db_attribute delivery_point_customer_id_map { attribute: er.entity.delivery_point.customer_id, target: { column: db.hartland.delivery_point.customer_id } }
+def er2db_attribute delivery_point_store_id_map { attribute: er.entity.delivery_point.store_id, target: { column: db.hartland.delivery_point.store_id } }
+def er2db_attribute delivery_point_name_map { attribute: er.entity.delivery_point.name, target: { column: db.hartland.delivery_point.name } }
+def er2db_attribute delivery_point_street_map { attribute: er.entity.delivery_point.street, target: { column: db.hartland.delivery_point.street } }
+def er2db_attribute delivery_point_town_map { attribute: er.entity.delivery_point.town, target: { column: db.hartland.delivery_point.town } }
+def er2db_attribute delivery_point_postcode_map { attribute: er.entity.delivery_point.postcode, target: { column: db.hartland.delivery_point.postcode } }
+def er2db_attribute delivery_point_okres_id_map { attribute: er.entity.delivery_point.okres_id, target: { column: db.hartland.delivery_point.okres_id } }
+def er2db_attribute delivery_point_lat_map { attribute: er.entity.delivery_point.lat, target: { column: db.hartland.delivery_point.lat } }
+def er2db_attribute delivery_point_lon_map { attribute: er.entity.delivery_point.lon, target: { column: db.hartland.delivery_point.lon } }
+def er2db_attribute delivery_point_serving_dc_id_map { attribute: er.entity.delivery_point.serving_dc_id, target: { column: db.hartland.delivery_point.dc_site_id } }
+def er2db_attribute delivery_point_window_from_map { attribute: er.entity.delivery_point.window_from, target: { column: db.hartland.delivery_point.time_window_from } }
+def er2db_attribute delivery_point_window_to_map { attribute: er.entity.delivery_point.window_to, target: { column: db.hartland.delivery_point.time_window_to } }
+def er2db_attribute delivery_point_unloading_minutes_map { attribute: er.entity.delivery_point.unloading_minutes, target: { column: db.hartland.delivery_point.unloading_minutes } }
+
+def er2db_entity lifecycle_phase_map { entity: er.entity.lifecycle_phase, target: { table: db.hartland.lifecycle_phase } }
+def er2db_attribute lifecycle_phase_id_map { attribute: er.entity.lifecycle_phase.id, target: { column: db.hartland.lifecycle_phase.lifecycle_phase_id } }
+def er2db_attribute lifecycle_phase_customer_id_map { attribute: er.entity.lifecycle_phase.customer_id, target: { column: db.hartland.lifecycle_phase.customer_id } }
+def er2db_attribute lifecycle_phase_phase_map { attribute: er.entity.lifecycle_phase.phase, target: { column: db.hartland.lifecycle_phase.phase } }
+def er2db_attribute lifecycle_phase_valid_from_map { attribute: er.entity.lifecycle_phase.valid_from, target: { column: db.hartland.lifecycle_phase.valid_from } }
+def er2db_attribute lifecycle_phase_valid_to_map { attribute: er.entity.lifecycle_phase.valid_to, target: { column: db.hartland.lifecycle_phase.valid_to } }
+def er2db_attribute lifecycle_phase_reason_map { attribute: er.entity.lifecycle_phase.reason, target: { column: db.hartland.lifecycle_phase.reason } }
+
+def er2db_entity competitor_map { entity: er.entity.competitor, target: { table: db.hartland.competitor } }
+def er2db_attribute competitor_id_map { attribute: er.entity.competitor.id, target: { column: db.hartland.competitor.competitor_id } }
+def er2db_attribute competitor_code_map { attribute: er.entity.competitor.code, target: { column: db.hartland.competitor.code } }
+def er2db_attribute competitor_name_map { attribute: er.entity.competitor.name, target: { column: db.hartland.competitor.name } }
+def er2db_attribute competitor_business_code_map { attribute: er.entity.competitor.business_code, target: { column: db.hartland.competitor.business } }
+
+def er2db_entity competitor_product_map { entity: er.entity.competitor_product, target: { table: db.hartland.competitor_product } }
+def er2db_attribute competitor_product_id_map { attribute: er.entity.competitor_product.id, target: { column: db.hartland.competitor_product.competitor_product_id } }
+def er2db_attribute competitor_product_competitor_id_map { attribute: er.entity.competitor_product.competitor_id, target: { column: db.hartland.competitor_product.competitor_id } }
+def er2db_attribute competitor_product_code_map { attribute: er.entity.competitor_product.code, target: { column: db.hartland.competitor_product.code } }
+def er2db_attribute competitor_product_name_map { attribute: er.entity.competitor_product.name, target: { column: db.hartland.competitor_product.name } }
+def er2db_attribute competitor_product_hartland_product_id_map { attribute: er.entity.competitor_product.hartland_product_id, target: { column: db.hartland.competitor_product.equivalent_product_id } }
+def er2db_attribute competitor_product_strengths_map { attribute: er.entity.competitor_product.strengths, target: { column: db.hartland.competitor_product.strengths } }
+def er2db_attribute competitor_product_weaknesses_map { attribute: er.entity.competitor_product.weaknesses, target: { column: db.hartland.competitor_product.weaknesses } }
+def er2db_attribute competitor_product_typical_price_czk_map { attribute: er.entity.competitor_product.typical_price_czk, target: { column: db.hartland.competitor_product.typical_price } }
+
+def er2db_entity standard_price_list_map { entity: er.entity.standard_price_list, target: { table: db.hartland.standard_price_list } }
+def er2db_attribute standard_price_list_id_map { attribute: er.entity.standard_price_list.id, target: { column: db.hartland.standard_price_list.standard_price_list_id } }
+def er2db_attribute standard_price_list_code_map { attribute: er.entity.standard_price_list.code, target: { column: db.hartland.standard_price_list.code } }
+def er2db_attribute standard_price_list_valid_from_map { attribute: er.entity.standard_price_list.valid_from, target: { column: db.hartland.standard_price_list.valid_from } }
+def er2db_attribute standard_price_list_valid_to_map { attribute: er.entity.standard_price_list.valid_to, target: { column: db.hartland.standard_price_list.valid_to } }
+def er2db_attribute standard_price_list_issuer_id_map { attribute: er.entity.standard_price_list.issuer_id, target: { column: db.hartland.standard_price_list.issued_by_employee_id } }
+def er2db_attribute standard_price_list_document_id_map { attribute: er.entity.standard_price_list.document_id, target: { column: db.hartland.standard_price_list.document_id } }
+
+def er2db_entity standard_price_map { entity: er.entity.standard_price, target: { table: db.hartland.standard_price } }
+def er2db_attribute standard_price_standard_price_list_id_map { attribute: er.entity.standard_price.standard_price_list_id, target: { column: db.hartland.standard_price.standard_price_list_id } }
+def er2db_attribute standard_price_sku_id_map { attribute: er.entity.standard_price.sku_id, target: { column: db.hartland.standard_price.sku_id } }
+def er2db_attribute standard_price_price_case_czk_map { attribute: er.entity.standard_price.price_case_czk, target: { column: db.hartland.standard_price.price_case } }
+def er2db_attribute standard_price_price_piece_czk_map { attribute: er.entity.standard_price.price_piece_czk, target: { column: db.hartland.standard_price.price_piece } }
+def er2db_attribute standard_price_purchase_price_case_map { attribute: er.entity.standard_price.purchase_price_case, target: { column: db.hartland.standard_price.purchase_price_case } }
+
+def er2db_entity channel_price_list_map { entity: er.entity.channel_price_list, target: { table: db.hartland.channel_price_list } }
+def er2db_attribute channel_price_list_id_map { attribute: er.entity.channel_price_list.id, target: { column: db.hartland.channel_price_list.channel_price_list_id } }
+def er2db_attribute channel_price_list_channel_map { attribute: er.entity.channel_price_list.channel, target: { column: db.hartland.channel_price_list.channel } }
+def er2db_attribute channel_price_list_valid_from_map { attribute: er.entity.channel_price_list.valid_from, target: { column: db.hartland.channel_price_list.valid_from } }
+def er2db_attribute channel_price_list_valid_to_map { attribute: er.entity.channel_price_list.valid_to, target: { column: db.hartland.channel_price_list.valid_to } }
+def er2db_attribute channel_price_list_price_factor_map { attribute: er.entity.channel_price_list.price_factor, target: { column: db.hartland.channel_price_list.factor } }
+def er2db_attribute channel_price_list_document_id_map { attribute: er.entity.channel_price_list.document_id, target: { column: db.hartland.channel_price_list.document_id } }
+
+def er2db_entity channel_price_map { entity: er.entity.channel_price, target: { table: db.hartland.channel_price } }
+def er2db_attribute channel_price_channel_price_list_id_map { attribute: er.entity.channel_price.channel_price_list_id, target: { column: db.hartland.channel_price.channel_price_list_id } }
+def er2db_attribute channel_price_sku_id_map { attribute: er.entity.channel_price.sku_id, target: { column: db.hartland.channel_price.sku_id } }
+def er2db_attribute channel_price_price_case_czk_map { attribute: er.entity.channel_price.price_case_czk, target: { column: db.hartland.channel_price.price_case } }
+def er2db_attribute channel_price_price_piece_czk_map { attribute: er.entity.channel_price.price_piece_czk, target: { column: db.hartland.channel_price.price_piece } }
+def er2db_attribute channel_price_is_override_map { attribute: er.entity.channel_price.is_override, target: { column: db.hartland.channel_price.is_override } }
+
+def er2db_entity customer_condition_map { entity: er.entity.customer_condition, target: { table: db.hartland.customer_condition } }
+def er2db_attribute customer_condition_customer_id_map { attribute: er.entity.customer_condition.customer_id, target: { column: db.hartland.customer_condition.customer_id } }
+def er2db_attribute customer_condition_month_map { attribute: er.entity.customer_condition.month, target: { column: db.hartland.customer_condition.month } }
+def er2db_attribute customer_condition_prev_month_net_revenue_czk_map { attribute: er.entity.customer_condition.prev_month_net_revenue_czk, target: { column: db.hartland.customer_condition.prev_month_net_revenue } }
+def er2db_attribute customer_condition_volume_tier_map { attribute: er.entity.customer_condition.volume_tier, target: { column: db.hartland.customer_condition.volume_tier } }
+def er2db_attribute customer_condition_volume_pct_map { attribute: er.entity.customer_condition.volume_pct, target: { column: db.hartland.customer_condition.volume_pct } }
+def er2db_attribute customer_condition_prev_month_lines_bought_map { attribute: er.entity.customer_condition.prev_month_lines_bought, target: { column: db.hartland.customer_condition.prev_month_lines_bought } }
+def er2db_attribute customer_condition_bought_multiple_businesses_map { attribute: er.entity.customer_condition.bought_multiple_businesses, target: { column: db.hartland.customer_condition.both_brands } }
+def er2db_attribute customer_condition_cross_sell_tier_map { attribute: er.entity.customer_condition.cross_sell_tier, target: { column: db.hartland.customer_condition.cross_sell_tier } }
+def er2db_attribute customer_condition_cross_sell_pct_map { attribute: er.entity.customer_condition.cross_sell_pct, target: { column: db.hartland.customer_condition.cross_sell_pct } }
+
+def er2db_entity price_agreement_map { entity: er.entity.price_agreement, target: { table: db.hartland.price_agreement } }
+def er2db_attribute price_agreement_id_map { attribute: er.entity.price_agreement.id, target: { column: db.hartland.price_agreement.price_agreement_id } }
+def er2db_attribute price_agreement_code_map { attribute: er.entity.price_agreement.code, target: { column: db.hartland.price_agreement.code } }
+def er2db_attribute price_agreement_customer_id_map { attribute: er.entity.price_agreement.customer_id, target: { column: db.hartland.price_agreement.customer_id } }
+def er2db_attribute price_agreement_sku_id_map { attribute: er.entity.price_agreement.sku_id, target: { column: db.hartland.price_agreement.sku_id } }
+def er2db_attribute price_agreement_product_line_id_map { attribute: er.entity.price_agreement.product_line_id, target: { column: db.hartland.price_agreement.product_line_id } }
+def er2db_attribute price_agreement_agreement_type_map { attribute: er.entity.price_agreement.agreement_type, target: { column: db.hartland.price_agreement.kind } }
+def er2db_attribute price_agreement_discount_pct_map { attribute: er.entity.price_agreement.discount_pct, target: { column: db.hartland.price_agreement.discount_pct } }
+def er2db_attribute price_agreement_price_case_czk_map { attribute: er.entity.price_agreement.price_case_czk, target: { column: db.hartland.price_agreement.price_case } }
+def er2db_attribute price_agreement_valid_from_map { attribute: er.entity.price_agreement.valid_from, target: { column: db.hartland.price_agreement.valid_from } }
+def er2db_attribute price_agreement_valid_to_map { attribute: er.entity.price_agreement.valid_to, target: { column: db.hartland.price_agreement.valid_to } }
+def er2db_attribute price_agreement_agreed_by_id_map { attribute: er.entity.price_agreement.agreed_by_id, target: { column: db.hartland.price_agreement.agreed_by_employee_id } }
+def er2db_attribute price_agreement_budget_charge_czk_map { attribute: er.entity.price_agreement.budget_charge_czk, target: { column: db.hartland.price_agreement.budget_charge } }
+
+def er2db_entity discount_budget_map { entity: er.entity.discount_budget, target: { table: db.hartland.discount_budget } }
+def er2db_attribute discount_budget_employee_id_map { attribute: er.entity.discount_budget.employee_id, target: { column: db.hartland.discount_budget.employee_id } }
+def er2db_attribute discount_budget_quarter_map { attribute: er.entity.discount_budget.quarter, target: { column: db.hartland.discount_budget.quarter } }
+def er2db_attribute discount_budget_budget_czk_map { attribute: er.entity.discount_budget.budget_czk, target: { column: db.hartland.discount_budget.budget_amount } }
+def er2db_attribute discount_budget_used_czk_map { attribute: er.entity.discount_budget.used_czk, target: { column: db.hartland.discount_budget.used_amount } }
+
+def er2db_entity sales_plan_map { entity: er.entity.sales_plan, target: { table: db.hartland.sales_plan } }
+def er2db_attribute sales_plan_id_map { attribute: er.entity.sales_plan.id, target: { column: db.hartland.sales_plan.sales_plan_id } }
+def er2db_attribute sales_plan_month_map { attribute: er.entity.sales_plan.month, target: { column: db.hartland.sales_plan.month } }
+def er2db_attribute sales_plan_channel_map { attribute: er.entity.sales_plan.channel, target: { column: db.hartland.sales_plan.channel } }
+def er2db_attribute sales_plan_product_line_id_map { attribute: er.entity.sales_plan.product_line_id, target: { column: db.hartland.sales_plan.product_line_id } }
+def er2db_attribute sales_plan_customer_id_map { attribute: er.entity.sales_plan.customer_id, target: { column: db.hartland.sales_plan.customer_id } }
+def er2db_attribute sales_plan_area_id_map { attribute: er.entity.sales_plan.area_id, target: { column: db.hartland.sales_plan.area_id } }
+def er2db_attribute sales_plan_planned_cases_map { attribute: er.entity.sales_plan.planned_cases, target: { column: db.hartland.sales_plan.planned_cases } }
+def er2db_attribute sales_plan_planned_net_revenue_czk_map { attribute: er.entity.sales_plan.planned_net_revenue_czk, target: { column: db.hartland.sales_plan.planned_net_revenue } }
+def er2db_attribute sales_plan_version_map { attribute: er.entity.sales_plan.version, target: { column: db.hartland.sales_plan.version } }
+
+def er2db_entity supply_plan_map { entity: er.entity.supply_plan, target: { table: db.hartland.supply_plan } }
+def er2db_attribute supply_plan_month_map { attribute: er.entity.supply_plan.month, target: { column: db.hartland.supply_plan.month } }
+def er2db_attribute supply_plan_sku_id_map { attribute: er.entity.supply_plan.sku_id, target: { column: db.hartland.supply_plan.sku_id } }
+def er2db_attribute supply_plan_dc_id_map { attribute: er.entity.supply_plan.dc_id, target: { column: db.hartland.supply_plan.dc_site_id } }
+def er2db_attribute supply_plan_planned_cases_map { attribute: er.entity.supply_plan.planned_cases, target: { column: db.hartland.supply_plan.planned_cases } }
+
+def er2db_entity stock_policy_map { entity: er.entity.stock_policy, target: { table: db.hartland.stock_policy } }
+def er2db_attribute stock_policy_id_map { attribute: er.entity.stock_policy.id, target: { column: db.hartland.stock_policy.stock_policy_id } }
+def er2db_attribute stock_policy_sku_id_map { attribute: er.entity.stock_policy.sku_id, target: { column: db.hartland.stock_policy.sku_id } }
+def er2db_attribute stock_policy_dc_id_map { attribute: er.entity.stock_policy.dc_id, target: { column: db.hartland.stock_policy.dc_site_id } }
+def er2db_attribute stock_policy_min_days_cover_map { attribute: er.entity.stock_policy.min_days_cover, target: { column: db.hartland.stock_policy.min_days_cover } }
+def er2db_attribute stock_policy_max_days_cover_map { attribute: er.entity.stock_policy.max_days_cover, target: { column: db.hartland.stock_policy.max_days_cover } }
+def er2db_attribute stock_policy_valid_from_map { attribute: er.entity.stock_policy.valid_from, target: { column: db.hartland.stock_policy.valid_from } }
+def er2db_attribute stock_policy_valid_to_map { attribute: er.entity.stock_policy.valid_to, target: { column: db.hartland.stock_policy.valid_to } }
+
+def er2db_entity prompt_rule_map { entity: er.entity.prompt_rule, target: { table: db.hartland.prompt_rule } }
+def er2db_attribute prompt_rule_id_map { attribute: er.entity.prompt_rule.id, target: { column: db.hartland.prompt_rule.prompt_rule_id } }
+def er2db_attribute prompt_rule_code_map { attribute: er.entity.prompt_rule.code, target: { column: db.hartland.prompt_rule.code } }
+def er2db_attribute prompt_rule_prompt_type_map { attribute: er.entity.prompt_rule.prompt_type, target: { column: db.hartland.prompt_rule.kind } }
+def er2db_attribute prompt_rule_parameters_map { attribute: er.entity.prompt_rule.parameters, target: { column: db.hartland.prompt_rule.parameters } }
+def er2db_attribute prompt_rule_priority_map { attribute: er.entity.prompt_rule.priority, target: { column: db.hartland.prompt_rule.priority } }
+def er2db_attribute prompt_rule_is_mandatory_map { attribute: er.entity.prompt_rule.is_mandatory, target: { column: db.hartland.prompt_rule.is_mandatory } }
+def er2db_attribute prompt_rule_is_adaptable_map { attribute: er.entity.prompt_rule.is_adaptable, target: { column: db.hartland.prompt_rule.is_adaptable } }
+def er2db_attribute prompt_rule_valid_from_map { attribute: er.entity.prompt_rule.valid_from, target: { column: db.hartland.prompt_rule.valid_from } }
+def er2db_attribute prompt_rule_valid_to_map { attribute: er.entity.prompt_rule.valid_to, target: { column: db.hartland.prompt_rule.valid_to } }
+def er2db_attribute prompt_rule_owner_id_map { attribute: er.entity.prompt_rule.owner_id, target: { column: db.hartland.prompt_rule.owner_employee_id } }
+def er2db_attribute prompt_rule_document_id_map { attribute: er.entity.prompt_rule.document_id, target: { column: db.hartland.prompt_rule.document_id } }
+
+def er2db_entity lifecycle_rule_map { entity: er.entity.lifecycle_rule, target: { table: db.hartland.lifecycle_rule } }
+def er2db_attribute lifecycle_rule_id_map { attribute: er.entity.lifecycle_rule.id, target: { column: db.hartland.lifecycle_rule.lifecycle_rule_id } }
+def er2db_attribute lifecycle_rule_phase_map { attribute: er.entity.lifecycle_rule.phase, target: { column: db.hartland.lifecycle_rule.phase } }
+def er2db_attribute lifecycle_rule_rule_kind_map { attribute: er.entity.lifecycle_rule.rule_kind, target: { column: db.hartland.lifecycle_rule.rule_kind } }
+def er2db_attribute lifecycle_rule_parameters_map { attribute: er.entity.lifecycle_rule.parameters, target: { column: db.hartland.lifecycle_rule.parameters } }
+def er2db_attribute lifecycle_rule_valid_from_map { attribute: er.entity.lifecycle_rule.valid_from, target: { column: db.hartland.lifecycle_rule.valid_from } }
+def er2db_attribute lifecycle_rule_valid_to_map { attribute: er.entity.lifecycle_rule.valid_to, target: { column: db.hartland.lifecycle_rule.valid_to } }
+def er2db_attribute lifecycle_rule_document_id_map { attribute: er.entity.lifecycle_rule.document_id, target: { column: db.hartland.lifecycle_rule.document_id } }
+
+def er2db_entity sales_order_map { entity: er.entity.sales_order, target: { table: db.hartland.sales_order } }
+def er2db_attribute sales_order_id_map { attribute: er.entity.sales_order.id, target: { column: db.hartland.sales_order.sales_order_id } }
+def er2db_attribute sales_order_code_map { attribute: er.entity.sales_order.code, target: { column: db.hartland.sales_order.order_no } }
+def er2db_attribute sales_order_customer_id_map { attribute: er.entity.sales_order.customer_id, target: { column: db.hartland.sales_order.customer_id } }
+def er2db_attribute sales_order_delivery_point_id_map { attribute: er.entity.sales_order.delivery_point_id, target: { column: db.hartland.sales_order.delivery_point_id } }
+def er2db_attribute sales_order_channel_map { attribute: er.entity.sales_order.channel, target: { column: db.hartland.sales_order.channel } }
+def er2db_attribute sales_order_ordered_on_map { attribute: er.entity.sales_order.ordered_on, target: { column: db.hartland.sales_order.ordered_on } }
+def er2db_attribute sales_order_requested_on_map { attribute: er.entity.sales_order.requested_on, target: { column: db.hartland.sales_order.requested_on } }
+def er2db_attribute sales_order_source_map { attribute: er.entity.sales_order.source, target: { column: db.hartland.sales_order.source } }
+def er2db_attribute sales_order_taken_by_id_map { attribute: er.entity.sales_order.taken_by_id, target: { column: db.hartland.sales_order.taken_by_employee_id } }
+def er2db_attribute sales_order_visit_id_map { attribute: er.entity.sales_order.visit_id, target: { column: db.hartland.sales_order.visit_id } }
+def er2db_attribute sales_order_status_map { attribute: er.entity.sales_order.status, target: { column: db.hartland.sales_order.status } }
+def er2db_attribute sales_order_hold_reason_map { attribute: er.entity.sales_order.hold_reason, target: { column: db.hartland.sales_order.hold_reason } }
+def er2db_attribute sales_order_dc_id_map { attribute: er.entity.sales_order.dc_id, target: { column: db.hartland.sales_order.dc_site_id } }
+
+def er2db_entity sales_order_line_map { entity: er.entity.sales_order_line, target: { table: db.hartland.sales_order_line } }
+def er2db_attribute sales_order_line_id_map { attribute: er.entity.sales_order_line.id, target: { column: db.hartland.sales_order_line.sales_order_line_id } }
+def er2db_attribute sales_order_line_sales_order_id_map { attribute: er.entity.sales_order_line.sales_order_id, target: { column: db.hartland.sales_order_line.sales_order_id } }
+def er2db_attribute sales_order_line_line_no_map { attribute: er.entity.sales_order_line.line_no, target: { column: db.hartland.sales_order_line.line_no } }
+def er2db_attribute sales_order_line_sku_id_map { attribute: er.entity.sales_order_line.sku_id, target: { column: db.hartland.sales_order_line.sku_id } }
+def er2db_attribute sales_order_line_qty_cases_map { attribute: er.entity.sales_order_line.qty_cases, target: { column: db.hartland.sales_order_line.qty_cases } }
+def er2db_attribute sales_order_line_qty_pieces_map { attribute: er.entity.sales_order_line.qty_pieces, target: { column: db.hartland.sales_order_line.qty_pieces } }
+def er2db_attribute sales_order_line_list_price_case_map { attribute: er.entity.sales_order_line.list_price_case, target: { column: db.hartland.sales_order_line.list_price_case } }
+def er2db_attribute sales_order_line_discount_total_case_map { attribute: er.entity.sales_order_line.discount_total_case, target: { column: db.hartland.sales_order_line.discount_total_case } }
+def er2db_attribute sales_order_line_discount_total_map { attribute: er.entity.sales_order_line.discount_total, target: { column: db.hartland.sales_order_line.discount_total } }
+def er2db_attribute sales_order_line_invoice_price_case_map { attribute: er.entity.sales_order_line.invoice_price_case, target: { column: db.hartland.sales_order_line.invoice_price_case } }
+def er2db_attribute sales_order_line_is_free_goods_map { attribute: er.entity.sales_order_line.is_free_goods, target: { column: db.hartland.sales_order_line.is_free_goods } }
+def er2db_attribute sales_order_line_purchase_price_case_map { attribute: er.entity.sales_order_line.purchase_price_case, target: { column: db.hartland.sales_order_line.purchase_price_case } }
+def er2db_attribute sales_order_line_inbound_cost_case_map { attribute: er.entity.sales_order_line.inbound_cost_case, target: { column: db.hartland.sales_order_line.inbound_cost_case } }
+def er2db_attribute sales_order_line_warehouse_cost_case_map { attribute: er.entity.sales_order_line.warehouse_cost_case, target: { column: db.hartland.sales_order_line.warehouse_cost_case } }
+def er2db_attribute sales_order_line_delivery_cost_case_map { attribute: er.entity.sales_order_line.delivery_cost_case, target: { column: db.hartland.sales_order_line.delivery_cost_case } }
+def er2db_attribute sales_order_line_marketing_cost_case_map { attribute: er.entity.sales_order_line.marketing_cost_case, target: { column: db.hartland.sales_order_line.marketing_cost_case } }
+def er2db_attribute sales_order_line_vat_rate_map { attribute: er.entity.sales_order_line.vat_rate, target: { column: db.hartland.sales_order_line.vat_rate } }
+
+def er2db_entity sales_order_line_discount_map { entity: er.entity.sales_order_line_discount, target: { table: db.hartland.sales_order_line_discount } }
+def er2db_attribute sales_order_line_discount_sales_order_line_id_map { attribute: er.entity.sales_order_line_discount.sales_order_line_id, target: { column: db.hartland.sales_order_line_discount.sales_order_line_id } }
+def er2db_attribute sales_order_line_discount_sequence_map { attribute: er.entity.sales_order_line_discount.sequence, target: { column: db.hartland.sales_order_line_discount.seq } }
+def er2db_attribute sales_order_line_discount_discount_type_map { attribute: er.entity.sales_order_line_discount.discount_type, target: { column: db.hartland.sales_order_line_discount.kind } }
+def er2db_attribute sales_order_line_discount_code_map { attribute: er.entity.sales_order_line_discount.code, target: { column: db.hartland.sales_order_line_discount.code } }
+def er2db_attribute sales_order_line_discount_promotion_id_map { attribute: er.entity.sales_order_line_discount.promotion_id, target: { column: db.hartland.sales_order_line_discount.promotion_id } }
+def er2db_attribute sales_order_line_discount_price_agreement_id_map { attribute: er.entity.sales_order_line_discount.price_agreement_id, target: { column: db.hartland.sales_order_line_discount.price_agreement_id } }
+def er2db_attribute sales_order_line_discount_pct_map { attribute: er.entity.sales_order_line_discount.pct, target: { column: db.hartland.sales_order_line_discount.pct } }
+def er2db_attribute sales_order_line_discount_amount_case_map { attribute: er.entity.sales_order_line_discount.amount_case, target: { column: db.hartland.sales_order_line_discount.amount_case } }
+def er2db_attribute sales_order_line_discount_amount_line_map { attribute: er.entity.sales_order_line_discount.amount_line, target: { column: db.hartland.sales_order_line_discount.amount_line } }
+def er2db_attribute sales_order_line_discount_budget_map { attribute: er.entity.sales_order_line_discount.budget, target: { column: db.hartland.sales_order_line_discount.budget } }
+
+def er2db_entity return_map { entity: er.entity.return, target: { table: db.hartland.return } }
+def er2db_attribute return_id_map { attribute: er.entity.return.id, target: { column: db.hartland.return.return_id } }
+def er2db_attribute return_customer_id_map { attribute: er.entity.return.customer_id, target: { column: db.hartland.return.customer_id } }
+def er2db_attribute return_sales_order_line_id_map { attribute: er.entity.return.sales_order_line_id, target: { column: db.hartland.return.sales_order_line_id } }
+def er2db_attribute return_returned_on_map { attribute: er.entity.return.returned_on, target: { column: db.hartland.return.returned_on } }
+def er2db_attribute return_qty_cases_map { attribute: er.entity.return.qty_cases, target: { column: db.hartland.return.qty_cases } }
+def er2db_attribute return_reason_map { attribute: er.entity.return.reason, target: { column: db.hartland.return.reason } }
+def er2db_attribute return_credit_invoice_id_map { attribute: er.entity.return.credit_invoice_id, target: { column: db.hartland.return.credit_invoice_id } }
+
+def er2db_entity return_request_map { entity: er.entity.return_request, target: { view: db.hartland.return_request } }
+def er2db_attribute return_request_id_map { attribute: er.entity.return_request.id, target: { column: db.hartland.return_request.rr_request_number } }
+def er2db_attribute return_request_customer_id_map { attribute: er.entity.return_request.customer_id, target: { column: db.hartland.return_request.rr_customer_sk } }
+def er2db_attribute return_request_sales_order_id_map { attribute: er.entity.return_request.sales_order_id, target: { column: db.hartland.return_request.rr_order_number } }
+def er2db_attribute return_request_channel_map { attribute: er.entity.return_request.channel, target: { column: db.hartland.return_request.rr_channel } }
+def er2db_attribute return_request_requested_on_map { attribute: er.entity.return_request.requested_on, target: { column: db.hartland.return_request.rr_requested_date } }
+def er2db_attribute return_request_status_map { attribute: er.entity.return_request.status, target: { column: db.hartland.return_request.rr_state } }
+def er2db_attribute return_request_document_id_map { attribute: er.entity.return_request.document_id, target: { column: db.hartland.return_request.document_id } }
+def er2db_attribute return_request_source_map { attribute: er.entity.return_request.source, target: { column: db.hartland.return_request.source } }
+
+def er2db_entity return_request_line_map { entity: er.entity.return_request_line, target: { table: db.hartland.return_request_line } }
+def er2db_attribute return_request_line_id_map { attribute: er.entity.return_request_line.id, target: { column: db.hartland.return_request_line.rl_line_id } }
+def er2db_attribute return_request_line_request_id_map { attribute: er.entity.return_request_line.request_id, target: { column: db.hartland.return_request_line.rl_request_number } }
+def er2db_attribute return_request_line_line_no_map { attribute: er.entity.return_request_line.line_no, target: { column: db.hartland.return_request_line.rl_line_no } }
+def er2db_attribute return_request_line_sku_id_map { attribute: er.entity.return_request_line.sku_id, target: { column: db.hartland.return_request_line.rl_item_sk } }
+def er2db_attribute return_request_line_quantity_map { attribute: er.entity.return_request_line.quantity, target: { column: db.hartland.return_request_line.rl_quantity } }
+def er2db_attribute return_request_line_unit_price_czk_map { attribute: er.entity.return_request_line.unit_price_czk, target: { column: db.hartland.return_request_line.rl_unit_price } }
+def er2db_attribute return_request_line_reason_map { attribute: er.entity.return_request_line.reason, target: { column: db.hartland.return_request_line.rl_reason } }
+def er2db_attribute return_request_line_requested_resolution_map { attribute: er.entity.return_request_line.requested_resolution, target: { column: db.hartland.return_request_line.rl_requested_resolution } }
+def er2db_attribute return_request_line_requested_sku_id_map { attribute: er.entity.return_request_line.requested_sku_id, target: { column: db.hartland.return_request_line.rl_requested_variant_sk } }
+def er2db_attribute return_request_line_status_map { attribute: er.entity.return_request_line.status, target: { column: db.hartland.return_request_line.rl_state } }
+def er2db_attribute return_request_line_way_map { attribute: er.entity.return_request_line.way, target: { column: db.hartland.return_request_line.rl_way } }
+def er2db_attribute return_request_line_customer_id_map { attribute: er.entity.return_request_line.customer_id, target: { column: db.hartland.return_request_line.rl_customer_sk } }
+
+def er2db_entity invoice_map { entity: er.entity.invoice, target: { table: db.hartland.invoice } }
+def er2db_attribute invoice_id_map { attribute: er.entity.invoice.id, target: { column: db.hartland.invoice.invoice_id } }
+def er2db_attribute invoice_code_map { attribute: er.entity.invoice.code, target: { column: db.hartland.invoice.invoice_no } }
+def er2db_attribute invoice_invoice_type_map { attribute: er.entity.invoice.invoice_type, target: { column: db.hartland.invoice.kind } }
+def er2db_attribute invoice_customer_id_map { attribute: er.entity.invoice.customer_id, target: { column: db.hartland.invoice.customer_id } }
+def er2db_attribute invoice_issuer_id_map { attribute: er.entity.invoice.issuer_id, target: { column: db.hartland.invoice.legal_entity_id } }
+def er2db_attribute invoice_issued_on_map { attribute: er.entity.invoice.issued_on, target: { column: db.hartland.invoice.issued_on } }
+def er2db_attribute invoice_due_on_map { attribute: er.entity.invoice.due_on, target: { column: db.hartland.invoice.due_on } }
+def er2db_attribute invoice_net_amount_czk_map { attribute: er.entity.invoice.net_amount_czk, target: { column: db.hartland.invoice.net_amount } }
+def er2db_attribute invoice_vat_amount_czk_map { attribute: er.entity.invoice.vat_amount_czk, target: { column: db.hartland.invoice.vat_amount } }
+def er2db_attribute invoice_gross_amount_czk_map { attribute: er.entity.invoice.gross_amount_czk, target: { column: db.hartland.invoice.gross_amount } }
+def er2db_attribute invoice_shipment_id_map { attribute: er.entity.invoice.shipment_id, target: { column: db.hartland.invoice.shipment_id } }
+def er2db_attribute invoice_sales_order_id_map { attribute: er.entity.invoice.sales_order_id, target: { column: db.hartland.invoice.sales_order_id } }
+def er2db_attribute invoice_status_map { attribute: er.entity.invoice.status, target: { column: db.hartland.invoice.status } }
+
+def er2db_entity invoice_line_map { entity: er.entity.invoice_line, target: { table: db.hartland.invoice_line } }
+def er2db_attribute invoice_line_id_map { attribute: er.entity.invoice_line.id, target: { column: db.hartland.invoice_line.invoice_line_id } }
+def er2db_attribute invoice_line_invoice_id_map { attribute: er.entity.invoice_line.invoice_id, target: { column: db.hartland.invoice_line.invoice_id } }
+def er2db_attribute invoice_line_sales_order_line_id_map { attribute: er.entity.invoice_line.sales_order_line_id, target: { column: db.hartland.invoice_line.sales_order_line_id } }
+def er2db_attribute invoice_line_qty_cases_map { attribute: er.entity.invoice_line.qty_cases, target: { column: db.hartland.invoice_line.qty_cases } }
+def er2db_attribute invoice_line_net_amount_czk_map { attribute: er.entity.invoice_line.net_amount_czk, target: { column: db.hartland.invoice_line.net_amount } }
+def er2db_attribute invoice_line_vat_rate_map { attribute: er.entity.invoice_line.vat_rate, target: { column: db.hartland.invoice_line.vat_rate } }
+def er2db_attribute invoice_line_vat_amount_czk_map { attribute: er.entity.invoice_line.vat_amount_czk, target: { column: db.hartland.invoice_line.vat_amount } }
+def er2db_attribute invoice_line_credit_reason_map { attribute: er.entity.invoice_line.credit_reason, target: { column: db.hartland.invoice_line.credit_reason } }
+
+def er2db_entity payment_map { entity: er.entity.payment, target: { table: db.hartland.payment } }
+def er2db_attribute payment_id_map { attribute: er.entity.payment.id, target: { column: db.hartland.payment.payment_id } }
+def er2db_attribute payment_customer_id_map { attribute: er.entity.payment.customer_id, target: { column: db.hartland.payment.customer_id } }
+def er2db_attribute payment_received_on_map { attribute: er.entity.payment.received_on, target: { column: db.hartland.payment.received_on } }
+def er2db_attribute payment_amount_czk_map { attribute: er.entity.payment.amount_czk, target: { column: db.hartland.payment.amount } }
+def er2db_attribute payment_method_map { attribute: er.entity.payment.method, target: { column: db.hartland.payment.method } }
+
+def er2db_entity payment_allocation_map { entity: er.entity.payment_allocation, target: { table: db.hartland.payment_allocation } }
+def er2db_attribute payment_allocation_payment_id_map { attribute: er.entity.payment_allocation.payment_id, target: { column: db.hartland.payment_allocation.payment_id } }
+def er2db_attribute payment_allocation_invoice_id_map { attribute: er.entity.payment_allocation.invoice_id, target: { column: db.hartland.payment_allocation.invoice_id } }
+def er2db_attribute payment_allocation_amount_czk_map { attribute: er.entity.payment_allocation.amount_czk, target: { column: db.hartland.payment_allocation.amount } }
+
+def er2db_entity dunning_map { entity: er.entity.dunning, target: { table: db.hartland.dunning } }
+def er2db_attribute dunning_id_map { attribute: er.entity.dunning.id, target: { column: db.hartland.dunning.dunning_id } }
+def er2db_attribute dunning_invoice_id_map { attribute: er.entity.dunning.invoice_id, target: { column: db.hartland.dunning.invoice_id } }
+def er2db_attribute dunning_level_map { attribute: er.entity.dunning.level, target: { column: db.hartland.dunning.level } }
+def er2db_attribute dunning_sent_on_map { attribute: er.entity.dunning.sent_on, target: { column: db.hartland.dunning.sent_on } }
+
+def er2db_entity ap_invoice_map { entity: er.entity.ap_invoice, target: { table: db.hartland.ap_invoice } }
+def er2db_attribute ap_invoice_id_map { attribute: er.entity.ap_invoice.id, target: { column: db.hartland.ap_invoice.ap_invoice_id } }
+def er2db_attribute ap_invoice_supplier_id_map { attribute: er.entity.ap_invoice.supplier_id, target: { column: db.hartland.ap_invoice.supplier_id } }
+def er2db_attribute ap_invoice_issued_on_map { attribute: er.entity.ap_invoice.issued_on, target: { column: db.hartland.ap_invoice.issued_on } }
+def er2db_attribute ap_invoice_due_on_map { attribute: er.entity.ap_invoice.due_on, target: { column: db.hartland.ap_invoice.due_on } }
+def er2db_attribute ap_invoice_net_amount_czk_map { attribute: er.entity.ap_invoice.net_amount_czk, target: { column: db.hartland.ap_invoice.net_amount } }
+def er2db_attribute ap_invoice_vat_amount_czk_map { attribute: er.entity.ap_invoice.vat_amount_czk, target: { column: db.hartland.ap_invoice.vat_amount } }
+def er2db_attribute ap_invoice_ref_kind_map { attribute: er.entity.ap_invoice.ref_kind, target: { column: db.hartland.ap_invoice.ref_kind } }
+def er2db_attribute ap_invoice_ref_id_map { attribute: er.entity.ap_invoice.ref_id, target: { column: db.hartland.ap_invoice.ref_id } }
+def er2db_attribute ap_invoice_paid_on_map { attribute: er.entity.ap_invoice.paid_on, target: { column: db.hartland.ap_invoice.paid_on } }
+
+def er2db_entity gl_journal_map { entity: er.entity.gl_journal, target: { table: db.hartland.gl_journal } }
+def er2db_attribute gl_journal_id_map { attribute: er.entity.gl_journal.id, target: { column: db.hartland.gl_journal.gl_journal_id } }
+def er2db_attribute gl_journal_month_map { attribute: er.entity.gl_journal.month, target: { column: db.hartland.gl_journal.month } }
+def er2db_attribute gl_journal_gl_account_id_map { attribute: er.entity.gl_journal.gl_account_id, target: { column: db.hartland.gl_journal.gl_account_id } }
+def er2db_attribute gl_journal_cost_centre_id_map { attribute: er.entity.gl_journal.cost_centre_id, target: { column: db.hartland.gl_journal.cost_centre_id } }
+def er2db_attribute gl_journal_product_line_id_map { attribute: er.entity.gl_journal.product_line_id, target: { column: db.hartland.gl_journal.product_line_id } }
+def er2db_attribute gl_journal_channel_map { attribute: er.entity.gl_journal.channel, target: { column: db.hartland.gl_journal.channel } }
+def er2db_attribute gl_journal_amount_czk_map { attribute: er.entity.gl_journal.amount_czk, target: { column: db.hartland.gl_journal.amount } }
+def er2db_attribute gl_journal_source_map { attribute: er.entity.gl_journal.source, target: { column: db.hartland.gl_journal.source } }
+
+def er2db_entity gl_account_map { entity: er.entity.gl_account, target: { table: db.hartland.gl_account } }
+def er2db_attribute gl_account_id_map { attribute: er.entity.gl_account.id, target: { column: db.hartland.gl_account.gl_account_id } }
+def er2db_attribute gl_account_code_map { attribute: er.entity.gl_account.code, target: { column: db.hartland.gl_account.code } }
+def er2db_attribute gl_account_name_map { attribute: er.entity.gl_account.name, target: { column: db.hartland.gl_account.name } }
+def er2db_attribute gl_account_account_type_map { attribute: er.entity.gl_account.account_type, target: { column: db.hartland.gl_account.kind } }
+def er2db_attribute gl_account_pl_line_map { attribute: er.entity.gl_account.pl_line, target: { column: db.hartland.gl_account.pl_line } }
+def er2db_attribute gl_account_vat_rate_map { attribute: er.entity.gl_account.vat_rate, target: { column: db.hartland.gl_account.vat_rate } }
+
+def er2db_entity supplier_map { entity: er.entity.supplier, target: { table: db.hartland.supplier } }
+def er2db_attribute supplier_id_map { attribute: er.entity.supplier.id, target: { column: db.hartland.supplier.supplier_id } }
+def er2db_attribute supplier_code_map { attribute: er.entity.supplier.code, target: { column: db.hartland.supplier.code } }
+def er2db_attribute supplier_name_map { attribute: er.entity.supplier.name, target: { column: db.hartland.supplier.name } }
+def er2db_attribute supplier_supplier_type_map { attribute: er.entity.supplier.supplier_type, target: { column: db.hartland.supplier.kind } }
+def er2db_attribute supplier_legal_entity_id_map { attribute: er.entity.supplier.legal_entity_id, target: { column: db.hartland.supplier.legal_entity_id } }
+
+def er2db_entity asset_register_map { entity: er.entity.asset_register, target: { table: db.hartland.asset_register } }
+def er2db_attribute asset_register_id_map { attribute: er.entity.asset_register.id, target: { column: db.hartland.asset_register.asset_register_id } }
+def er2db_attribute asset_register_code_map { attribute: er.entity.asset_register.code, target: { column: db.hartland.asset_register.code } }
+def er2db_attribute asset_register_name_map { attribute: er.entity.asset_register.name, target: { column: db.hartland.asset_register.name } }
+def er2db_attribute asset_register_cost_centre_id_map { attribute: er.entity.asset_register.cost_centre_id, target: { column: db.hartland.asset_register.cost_centre_id } }
+def er2db_attribute asset_register_acquired_on_map { attribute: er.entity.asset_register.acquired_on, target: { column: db.hartland.asset_register.acquired_on } }
+def er2db_attribute asset_register_recorded_cost_czk_map { attribute: er.entity.asset_register.recorded_cost_czk, target: { column: db.hartland.asset_register.cost } }
+def er2db_attribute asset_register_useful_life_months_map { attribute: er.entity.asset_register.useful_life_months, target: { column: db.hartland.asset_register.useful_life_months } }
+
+def er2db_entity purchase_order_map { entity: er.entity.purchase_order, target: { table: db.hartland.purchase_order } }
+def er2db_attribute purchase_order_id_map { attribute: er.entity.purchase_order.id, target: { column: db.hartland.purchase_order.purchase_order_id } }
+def er2db_attribute purchase_order_code_map { attribute: er.entity.purchase_order.code, target: { column: db.hartland.purchase_order.po_no } }
+def er2db_attribute purchase_order_supplier_id_map { attribute: er.entity.purchase_order.supplier_id, target: { column: db.hartland.purchase_order.supplier_entity_id } }
+def er2db_attribute purchase_order_dc_id_map { attribute: er.entity.purchase_order.dc_id, target: { column: db.hartland.purchase_order.dc_site_id } }
+def er2db_attribute purchase_order_ordered_on_map { attribute: er.entity.purchase_order.ordered_on, target: { column: db.hartland.purchase_order.ordered_on } }
+def er2db_attribute purchase_order_requested_on_map { attribute: er.entity.purchase_order.requested_on, target: { column: db.hartland.purchase_order.requested_on } }
+def er2db_attribute purchase_order_status_map { attribute: er.entity.purchase_order.status, target: { column: db.hartland.purchase_order.status } }
+def er2db_attribute purchase_order_raised_by_map { attribute: er.entity.purchase_order.raised_by, target: { column: db.hartland.purchase_order.raised_by } }
+
+def er2db_entity purchase_order_line_map { entity: er.entity.purchase_order_line, target: { table: db.hartland.purchase_order_line } }
+def er2db_attribute purchase_order_line_id_map { attribute: er.entity.purchase_order_line.id, target: { column: db.hartland.purchase_order_line.purchase_order_line_id } }
+def er2db_attribute purchase_order_line_purchase_order_id_map { attribute: er.entity.purchase_order_line.purchase_order_id, target: { column: db.hartland.purchase_order_line.purchase_order_id } }
+def er2db_attribute purchase_order_line_sku_id_map { attribute: er.entity.purchase_order_line.sku_id, target: { column: db.hartland.purchase_order_line.sku_id } }
+def er2db_attribute purchase_order_line_qty_cases_map { attribute: er.entity.purchase_order_line.qty_cases, target: { column: db.hartland.purchase_order_line.qty_cases } }
+def er2db_attribute purchase_order_line_purchase_price_case_czk_map { attribute: er.entity.purchase_order_line.purchase_price_case_czk, target: { column: db.hartland.purchase_order_line.purchase_price_case } }
+
+def er2db_entity goods_receipt_map { entity: er.entity.goods_receipt, target: { table: db.hartland.goods_receipt } }
+def er2db_attribute goods_receipt_id_map { attribute: er.entity.goods_receipt.id, target: { column: db.hartland.goods_receipt.goods_receipt_id } }
+def er2db_attribute goods_receipt_purchase_order_id_map { attribute: er.entity.goods_receipt.purchase_order_id, target: { column: db.hartland.goods_receipt.purchase_order_id } }
+def er2db_attribute goods_receipt_dc_id_map { attribute: er.entity.goods_receipt.dc_id, target: { column: db.hartland.goods_receipt.dc_site_id } }
+def er2db_attribute goods_receipt_received_on_map { attribute: er.entity.goods_receipt.received_on, target: { column: db.hartland.goods_receipt.received_on } }
+def er2db_attribute goods_receipt_inbound_transport_id_map { attribute: er.entity.goods_receipt.inbound_transport_id, target: { column: db.hartland.goods_receipt.inbound_transport_id } }
+
+def er2db_entity goods_receipt_line_map { entity: er.entity.goods_receipt_line, target: { table: db.hartland.goods_receipt_line } }
+def er2db_attribute goods_receipt_line_id_map { attribute: er.entity.goods_receipt_line.id, target: { column: db.hartland.goods_receipt_line.goods_receipt_line_id } }
+def er2db_attribute goods_receipt_line_goods_receipt_id_map { attribute: er.entity.goods_receipt_line.goods_receipt_id, target: { column: db.hartland.goods_receipt_line.goods_receipt_id } }
+def er2db_attribute goods_receipt_line_sku_id_map { attribute: er.entity.goods_receipt_line.sku_id, target: { column: db.hartland.goods_receipt_line.sku_id } }
+def er2db_attribute goods_receipt_line_qty_cases_map { attribute: er.entity.goods_receipt_line.qty_cases, target: { column: db.hartland.goods_receipt_line.qty_cases } }
+def er2db_attribute goods_receipt_line_batch_code_map { attribute: er.entity.goods_receipt_line.batch_code, target: { column: db.hartland.goods_receipt_line.batch } }
+def er2db_attribute goods_receipt_line_best_before_map { attribute: er.entity.goods_receipt_line.best_before, target: { column: db.hartland.goods_receipt_line.best_before } }
+
+def er2db_entity stock_day_map { entity: er.entity.stock_day, target: { table: db.hartland.stock_day } }
+def er2db_attribute stock_day_sku_id_map { attribute: er.entity.stock_day.sku_id, target: { column: db.hartland.stock_day.sku_id } }
+def er2db_attribute stock_day_dc_id_map { attribute: er.entity.stock_day.dc_id, target: { column: db.hartland.stock_day.dc_site_id } }
+def er2db_attribute stock_day_day_map { attribute: er.entity.stock_day.day, target: { column: db.hartland.stock_day.day } }
+def er2db_attribute stock_day_on_hand_cases_map { attribute: er.entity.stock_day.on_hand_cases, target: { column: db.hartland.stock_day.on_hand_cases } }
+def er2db_attribute stock_day_reserved_cases_map { attribute: er.entity.stock_day.reserved_cases, target: { column: db.hartland.stock_day.reserved_cases } }
+def er2db_attribute stock_day_in_transit_cases_map { attribute: er.entity.stock_day.in_transit_cases, target: { column: db.hartland.stock_day.in_transit_cases } }
+def er2db_attribute stock_day_days_cover_map { attribute: er.entity.stock_day.days_cover, target: { column: db.hartland.stock_day.days_cover } }
+def er2db_attribute stock_day_below_min_map { attribute: er.entity.stock_day.below_min, target: { column: db.hartland.stock_day.below_min } }
+def er2db_attribute stock_day_above_max_map { attribute: er.entity.stock_day.above_max, target: { column: db.hartland.stock_day.above_max } }
+
+def er2db_entity stock_movement_map { entity: er.entity.stock_movement, target: { table: db.hartland.stock_movement } }
+def er2db_attribute stock_movement_id_map { attribute: er.entity.stock_movement.id, target: { column: db.hartland.stock_movement.stock_movement_id } }
+def er2db_attribute stock_movement_sku_id_map { attribute: er.entity.stock_movement.sku_id, target: { column: db.hartland.stock_movement.sku_id } }
+def er2db_attribute stock_movement_dc_id_map { attribute: er.entity.stock_movement.dc_id, target: { column: db.hartland.stock_movement.dc_site_id } }
+def er2db_attribute stock_movement_day_map { attribute: er.entity.stock_movement.day, target: { column: db.hartland.stock_movement.day } }
+def er2db_attribute stock_movement_movement_type_map { attribute: er.entity.stock_movement.movement_type, target: { column: db.hartland.stock_movement.kind } }
+def er2db_attribute stock_movement_qty_cases_map { attribute: er.entity.stock_movement.qty_cases, target: { column: db.hartland.stock_movement.qty_cases } }
+def er2db_attribute stock_movement_source_table_map { attribute: er.entity.stock_movement.source_table, target: { column: db.hartland.stock_movement.ref_table } }
+def er2db_attribute stock_movement_source_id_map { attribute: er.entity.stock_movement.source_id, target: { column: db.hartland.stock_movement.ref_id } }
+
+def er2db_entity stockout_map { entity: er.entity.stockout, target: { table: db.hartland.stockout } }
+def er2db_attribute stockout_id_map { attribute: er.entity.stockout.id, target: { column: db.hartland.stockout.stockout_id } }
+def er2db_attribute stockout_sku_id_map { attribute: er.entity.stockout.sku_id, target: { column: db.hartland.stockout.sku_id } }
+def er2db_attribute stockout_dc_id_map { attribute: er.entity.stockout.dc_id, target: { column: db.hartland.stockout.dc_site_id } }
+def er2db_attribute stockout_started_on_map { attribute: er.entity.stockout.started_on, target: { column: db.hartland.stockout.from_day } }
+def er2db_attribute stockout_ended_on_map { attribute: er.entity.stockout.ended_on, target: { column: db.hartland.stockout.to_day } }
+def er2db_attribute stockout_lost_order_lines_map { attribute: er.entity.stockout.lost_order_lines, target: { column: db.hartland.stockout.lost_order_lines } }
+
+def er2db_entity supplier_terms_map { entity: er.entity.supplier_terms, target: { table: db.hartland.supplier_terms } }
+def er2db_attribute supplier_terms_supplier_id_map { attribute: er.entity.supplier_terms.supplier_id, target: { column: db.hartland.supplier_terms.supplier_entity_id } }
+def er2db_attribute supplier_terms_sku_id_map { attribute: er.entity.supplier_terms.sku_id, target: { column: db.hartland.supplier_terms.sku_id } }
+def er2db_attribute supplier_terms_valid_from_map { attribute: er.entity.supplier_terms.valid_from, target: { column: db.hartland.supplier_terms.valid_from } }
+def er2db_attribute supplier_terms_valid_to_map { attribute: er.entity.supplier_terms.valid_to, target: { column: db.hartland.supplier_terms.valid_to } }
+def er2db_attribute supplier_terms_lead_time_days_map { attribute: er.entity.supplier_terms.lead_time_days, target: { column: db.hartland.supplier_terms.lead_time_days } }
+def er2db_attribute supplier_terms_min_lot_cases_map { attribute: er.entity.supplier_terms.min_lot_cases, target: { column: db.hartland.supplier_terms.min_lot_cases } }
+def er2db_attribute supplier_terms_reliability_pct_map { attribute: er.entity.supplier_terms.reliability_pct, target: { column: db.hartland.supplier_terms.reliability_pct } }
+def er2db_attribute supplier_terms_sourcing_share_map { attribute: er.entity.supplier_terms.sourcing_share, target: { column: db.hartland.supplier_terms.sourcing_share } }
+
+def er2db_entity inbound_transport_map { entity: er.entity.inbound_transport, target: { table: db.hartland.inbound_transport } }
+def er2db_attribute inbound_transport_id_map { attribute: er.entity.inbound_transport.id, target: { column: db.hartland.inbound_transport.inbound_transport_id } }
+def er2db_attribute inbound_transport_carrier_id_map { attribute: er.entity.inbound_transport.carrier_id, target: { column: db.hartland.inbound_transport.carrier_id } }
+def er2db_attribute inbound_transport_origin_site_id_map { attribute: er.entity.inbound_transport.origin_site_id, target: { column: db.hartland.inbound_transport.from_site_id } }
+def er2db_attribute inbound_transport_destination_site_id_map { attribute: er.entity.inbound_transport.destination_site_id, target: { column: db.hartland.inbound_transport.to_site_id } }
+def er2db_attribute inbound_transport_day_map { attribute: er.entity.inbound_transport.day, target: { column: db.hartland.inbound_transport.day } }
+def er2db_attribute inbound_transport_recorded_cost_czk_map { attribute: er.entity.inbound_transport.recorded_cost_czk, target: { column: db.hartland.inbound_transport.cost } }
+
+def er2db_entity shipment_map { entity: er.entity.shipment, target: { table: db.hartland.shipment } }
+def er2db_attribute shipment_id_map { attribute: er.entity.shipment.id, target: { column: db.hartland.shipment.shipment_id } }
+def er2db_attribute shipment_sales_order_id_map { attribute: er.entity.shipment.sales_order_id, target: { column: db.hartland.shipment.sales_order_id } }
+def er2db_attribute shipment_dc_id_map { attribute: er.entity.shipment.dc_id, target: { column: db.hartland.shipment.dc_site_id } }
+def er2db_attribute shipment_delivery_point_id_map { attribute: er.entity.shipment.delivery_point_id, target: { column: db.hartland.shipment.delivery_point_id } }
+def er2db_attribute shipment_planned_day_map { attribute: er.entity.shipment.planned_day, target: { column: db.hartland.shipment.planned_day } }
+def er2db_attribute shipment_qty_cases_map { attribute: er.entity.shipment.qty_cases, target: { column: db.hartland.shipment.cases } }
+def er2db_attribute shipment_weight_kg_map { attribute: er.entity.shipment.weight_kg, target: { column: db.hartland.shipment.weight_kg } }
+def er2db_attribute shipment_status_map { attribute: er.entity.shipment.status, target: { column: db.hartland.shipment.status } }
+def er2db_attribute shipment_delivered_at_map { attribute: er.entity.shipment.delivered_at, target: { column: db.hartland.shipment.delivered_at } }
+def er2db_attribute shipment_otif_map { attribute: er.entity.shipment.otif, target: { column: db.hartland.shipment.otif } }
+
+def er2db_entity route_map { entity: er.entity.route, target: { table: db.hartland.route } }
+def er2db_attribute route_id_map { attribute: er.entity.route.id, target: { column: db.hartland.route.route_id } }
+def er2db_attribute route_dc_id_map { attribute: er.entity.route.dc_id, target: { column: db.hartland.route.dc_site_id } }
+def er2db_attribute route_day_map { attribute: er.entity.route.day, target: { column: db.hartland.route.day } }
+def er2db_attribute route_carrier_id_map { attribute: er.entity.route.carrier_id, target: { column: db.hartland.route.carrier_id } }
+def er2db_attribute route_vehicle_id_map { attribute: er.entity.route.vehicle_id, target: { column: db.hartland.route.vehicle_id } }
+def er2db_attribute route_version_map { attribute: er.entity.route.version, target: { column: db.hartland.route.version } }
+def er2db_attribute route_successor_id_map { attribute: er.entity.route.successor_id, target: { column: db.hartland.route.superseded_by_route_id } }
+def er2db_attribute route_planned_departure_map { attribute: er.entity.route.planned_departure, target: { column: db.hartland.route.planned_departure } }
+def er2db_attribute route_planned_km_map { attribute: er.entity.route.planned_km, target: { column: db.hartland.route.planned_km } }
+def er2db_attribute route_planned_stops_map { attribute: er.entity.route.planned_stops, target: { column: db.hartland.route.planned_stops } }
+def er2db_attribute route_planned_cost_czk_map { attribute: er.entity.route.planned_cost_czk, target: { column: db.hartland.route.planned_cost } }
+def er2db_attribute route_actual_km_map { attribute: er.entity.route.actual_km, target: { column: db.hartland.route.actual_km } }
+def er2db_attribute route_actual_cost_czk_map { attribute: er.entity.route.actual_cost_czk, target: { column: db.hartland.route.actual_cost } }
+def er2db_attribute route_planner_map { attribute: er.entity.route.planner, target: { column: db.hartland.route.planner } }
+def er2db_attribute route_status_map { attribute: er.entity.route.status, target: { column: db.hartland.route.status } }
+
+def er2db_entity route_stop_map { entity: er.entity.route_stop, target: { table: db.hartland.route_stop } }
+def er2db_attribute route_stop_id_map { attribute: er.entity.route_stop.id, target: { column: db.hartland.route_stop.route_stop_id } }
+def er2db_attribute route_stop_route_id_map { attribute: er.entity.route_stop.route_id, target: { column: db.hartland.route_stop.route_id } }
+def er2db_attribute route_stop_sequence_map { attribute: er.entity.route_stop.sequence, target: { column: db.hartland.route_stop.seq } }
+def er2db_attribute route_stop_shipment_id_map { attribute: er.entity.route_stop.shipment_id, target: { column: db.hartland.route_stop.shipment_id } }
+def er2db_attribute route_stop_delivery_point_id_map { attribute: er.entity.route_stop.delivery_point_id, target: { column: db.hartland.route_stop.delivery_point_id } }
+def er2db_attribute route_stop_planned_arrival_map { attribute: er.entity.route_stop.planned_arrival, target: { column: db.hartland.route_stop.planned_arrival } }
+def er2db_attribute route_stop_window_from_map { attribute: er.entity.route_stop.window_from, target: { column: db.hartland.route_stop.window_from } }
+def er2db_attribute route_stop_window_to_map { attribute: er.entity.route_stop.window_to, target: { column: db.hartland.route_stop.window_to } }
+def er2db_attribute route_stop_actual_arrival_map { attribute: er.entity.route_stop.actual_arrival, target: { column: db.hartland.route_stop.actual_arrival } }
+def er2db_attribute route_stop_status_map { attribute: er.entity.route_stop.status, target: { column: db.hartland.route_stop.status } }
+
+def er2db_entity delivery_event_map { entity: er.entity.delivery_event, target: { table: db.hartland.delivery_event } }
+def er2db_attribute delivery_event_id_map { attribute: er.entity.delivery_event.id, target: { column: db.hartland.delivery_event.delivery_event_id } }
+def er2db_attribute delivery_event_route_id_map { attribute: er.entity.delivery_event.route_id, target: { column: db.hartland.delivery_event.route_id } }
+def er2db_attribute delivery_event_route_stop_id_map { attribute: er.entity.delivery_event.route_stop_id, target: { column: db.hartland.delivery_event.route_stop_id } }
+def er2db_attribute delivery_event_occurred_at_map { attribute: er.entity.delivery_event.occurred_at, target: { column: db.hartland.delivery_event.occurred_at } }
+def er2db_attribute delivery_event_event_type_map { attribute: er.entity.delivery_event.event_type, target: { column: db.hartland.delivery_event.kind } }
+def er2db_attribute delivery_event_severity_map { attribute: er.entity.delivery_event.severity, target: { column: db.hartland.delivery_event.severity } }
+def er2db_attribute delivery_event_reported_by_map { attribute: er.entity.delivery_event.reported_by, target: { column: db.hartland.delivery_event.reported_by } }
+
+def er2db_entity dispatch_case_map { entity: er.entity.dispatch_case, target: { table: db.hartland.dispatch_case } }
+def er2db_attribute dispatch_case_id_map { attribute: er.entity.dispatch_case.id, target: { column: db.hartland.dispatch_case.dispatch_case_id } }
+def er2db_attribute dispatch_case_delivery_event_id_map { attribute: er.entity.dispatch_case.delivery_event_id, target: { column: db.hartland.dispatch_case.delivery_event_id } }
+def er2db_attribute dispatch_case_opened_at_map { attribute: er.entity.dispatch_case.opened_at, target: { column: db.hartland.dispatch_case.opened_at } }
+def er2db_attribute dispatch_case_closed_at_map { attribute: er.entity.dispatch_case.closed_at, target: { column: db.hartland.dispatch_case.closed_at } }
+def er2db_attribute dispatch_case_dispatcher_id_map { attribute: er.entity.dispatch_case.dispatcher_id, target: { column: db.hartland.dispatch_case.dispatcher_employee_id } }
+def er2db_attribute dispatch_case_resolution_map { attribute: er.entity.dispatch_case.resolution, target: { column: db.hartland.dispatch_case.resolution } }
+def er2db_attribute dispatch_case_extra_cost_czk_map { attribute: er.entity.dispatch_case.extra_cost_czk, target: { column: db.hartland.dispatch_case.extra_cost } }
+def er2db_attribute dispatch_case_stops_moved_map { attribute: er.entity.dispatch_case.stops_moved, target: { column: db.hartland.dispatch_case.stops_moved } }
+def er2db_attribute dispatch_case_stops_slipped_map { attribute: er.entity.dispatch_case.stops_slipped, target: { column: db.hartland.dispatch_case.stops_slipped } }
+def er2db_attribute dispatch_case_note_map { attribute: er.entity.dispatch_case.note, target: { column: db.hartland.dispatch_case.note } }
+
+def er2db_entity carrier_map { entity: er.entity.carrier, target: { table: db.hartland.carrier } }
+def er2db_attribute carrier_id_map { attribute: er.entity.carrier.id, target: { column: db.hartland.carrier.carrier_id } }
+def er2db_attribute carrier_code_map { attribute: er.entity.carrier.code, target: { column: db.hartland.carrier.code } }
+def er2db_attribute carrier_name_map { attribute: er.entity.carrier.name, target: { column: db.hartland.carrier.name } }
+def er2db_attribute carrier_dc_id_map { attribute: er.entity.carrier.dc_id, target: { column: db.hartland.carrier.dc_site_id } }
+def er2db_attribute carrier_base_rate_czk_map { attribute: er.entity.carrier.base_rate_czk, target: { column: db.hartland.carrier.rate_base } }
+def er2db_attribute carrier_rate_per_km_czk_map { attribute: er.entity.carrier.rate_per_km_czk, target: { column: db.hartland.carrier.rate_per_km } }
+def er2db_attribute carrier_rate_per_stop_czk_map { attribute: er.entity.carrier.rate_per_stop_czk, target: { column: db.hartland.carrier.rate_per_stop } }
+
+def er2db_entity vehicle_map { entity: er.entity.vehicle, target: { table: db.hartland.vehicle } }
+def er2db_attribute vehicle_id_map { attribute: er.entity.vehicle.id, target: { column: db.hartland.vehicle.vehicle_id } }
+def er2db_attribute vehicle_carrier_id_map { attribute: er.entity.vehicle.carrier_id, target: { column: db.hartland.vehicle.carrier_id } }
+def er2db_attribute vehicle_plate_map { attribute: er.entity.vehicle.plate, target: { column: db.hartland.vehicle.plate } }
+def er2db_attribute vehicle_vehicle_class_map { attribute: er.entity.vehicle.vehicle_class, target: { column: db.hartland.vehicle.vehicle_class } }
+def er2db_attribute vehicle_capacity_cases_map { attribute: er.entity.vehicle.capacity_cases, target: { column: db.hartland.vehicle.capacity_cases } }
+def er2db_attribute vehicle_capacity_kg_map { attribute: er.entity.vehicle.capacity_kg, target: { column: db.hartland.vehicle.capacity_kg } }
+
+def er2db_entity dc_invoice_map { entity: er.entity.dc_invoice, target: { table: db.hartland.dc_invoice } }
+def er2db_attribute dc_invoice_id_map { attribute: er.entity.dc_invoice.id, target: { column: db.hartland.dc_invoice.dc_invoice_id } }
+def er2db_attribute dc_invoice_dc_id_map { attribute: er.entity.dc_invoice.dc_id, target: { column: db.hartland.dc_invoice.dc_site_id } }
+def er2db_attribute dc_invoice_month_map { attribute: er.entity.dc_invoice.month, target: { column: db.hartland.dc_invoice.month } }
+def er2db_attribute dc_invoice_fixed_amount_czk_map { attribute: er.entity.dc_invoice.fixed_amount_czk, target: { column: db.hartland.dc_invoice.fixed_amount } }
+def er2db_attribute dc_invoice_cases_handled_map { attribute: er.entity.dc_invoice.cases_handled, target: { column: db.hartland.dc_invoice.cases_handled } }
+def er2db_attribute dc_invoice_rate_per_case_czk_map { attribute: er.entity.dc_invoice.rate_per_case_czk, target: { column: db.hartland.dc_invoice.rate_per_case } }
+def er2db_attribute dc_invoice_amount_czk_map { attribute: er.entity.dc_invoice.amount_czk, target: { column: db.hartland.dc_invoice.amount } }
+
+def er2db_entity tourplan_map { entity: er.entity.tourplan, target: { table: db.hartland.tourplan } }
+def er2db_attribute tourplan_id_map { attribute: er.entity.tourplan.id, target: { column: db.hartland.tourplan.tourplan_id } }
+def er2db_attribute tourplan_employee_id_map { attribute: er.entity.tourplan.employee_id, target: { column: db.hartland.tourplan.employee_id } }
+def er2db_attribute tourplan_store_id_map { attribute: er.entity.tourplan.store_id, target: { column: db.hartland.tourplan.store_id } }
+def er2db_attribute tourplan_customer_id_map { attribute: er.entity.tourplan.customer_id, target: { column: db.hartland.tourplan.customer_id } }
+def er2db_attribute tourplan_cycle_weeks_map { attribute: er.entity.tourplan.cycle_weeks, target: { column: db.hartland.tourplan.cycle_weeks } }
+def er2db_attribute tourplan_weekday_map { attribute: er.entity.tourplan.weekday, target: { column: db.hartland.tourplan.weekday } }
+def er2db_attribute tourplan_valid_from_map { attribute: er.entity.tourplan.valid_from, target: { column: db.hartland.tourplan.valid_from } }
+def er2db_attribute tourplan_valid_to_map { attribute: er.entity.tourplan.valid_to, target: { column: db.hartland.tourplan.valid_to } }
+
+def er2db_entity visit_plan_map { entity: er.entity.visit_plan, target: { table: db.hartland.visit_plan } }
+def er2db_attribute visit_plan_id_map { attribute: er.entity.visit_plan.id, target: { column: db.hartland.visit_plan.visit_plan_id } }
+def er2db_attribute visit_plan_tourplan_id_map { attribute: er.entity.visit_plan.tourplan_id, target: { column: db.hartland.visit_plan.tourplan_id } }
+def er2db_attribute visit_plan_planned_day_map { attribute: er.entity.visit_plan.planned_day, target: { column: db.hartland.visit_plan.planned_day } }
+def er2db_attribute visit_plan_employee_id_map { attribute: er.entity.visit_plan.employee_id, target: { column: db.hartland.visit_plan.employee_id } }
+def er2db_attribute visit_plan_store_id_map { attribute: er.entity.visit_plan.store_id, target: { column: db.hartland.visit_plan.store_id } }
+
+def er2db_entity visit_map { entity: er.entity.visit, target: { table: db.hartland.visit } }
+def er2db_attribute visit_id_map { attribute: er.entity.visit.id, target: { column: db.hartland.visit.visit_id } }
+def er2db_attribute visit_visit_plan_id_map { attribute: er.entity.visit.visit_plan_id, target: { column: db.hartland.visit.visit_plan_id } }
+def er2db_attribute visit_employee_id_map { attribute: er.entity.visit.employee_id, target: { column: db.hartland.visit.employee_id } }
+def er2db_attribute visit_store_id_map { attribute: er.entity.visit.store_id, target: { column: db.hartland.visit.store_id } }
+def er2db_attribute visit_customer_id_map { attribute: er.entity.visit.customer_id, target: { column: db.hartland.visit.customer_id } }
+def er2db_attribute visit_day_map { attribute: er.entity.visit.day, target: { column: db.hartland.visit.day } }
+def er2db_attribute visit_arrived_at_map { attribute: er.entity.visit.arrived_at, target: { column: db.hartland.visit.time_in } }
+def er2db_attribute visit_left_at_map { attribute: er.entity.visit.left_at, target: { column: db.hartland.visit.time_out } }
+def er2db_attribute visit_visit_type_map { attribute: er.entity.visit.visit_type, target: { column: db.hartland.visit.kind } }
+def er2db_attribute visit_outcome_map { attribute: er.entity.visit.outcome, target: { column: db.hartland.visit.outcome } }
+def er2db_attribute visit_note_map { attribute: er.entity.visit.note, target: { column: db.hartland.visit.note } }
+def er2db_attribute visit_recorded_map { attribute: er.entity.visit.recorded, target: { column: db.hartland.visit.recorded } }
+
+def er2db_entity visit_observation_map { entity: er.entity.visit_observation, target: { table: db.hartland.visit_observation } }
+def er2db_attribute visit_observation_visit_id_map { attribute: er.entity.visit_observation.visit_id, target: { column: db.hartland.visit_observation.visit_id } }
+def er2db_attribute visit_observation_product_line_id_map { attribute: er.entity.visit_observation.product_line_id, target: { column: db.hartland.visit_observation.product_line_id } }
+def er2db_attribute visit_observation_facings_map { attribute: er.entity.visit_observation.facings, target: { column: db.hartland.visit_observation.facings } }
+def er2db_attribute visit_observation_shelf_share_pct_map { attribute: er.entity.visit_observation.shelf_share_pct, target: { column: db.hartland.visit_observation.shelf_share_pct } }
+def er2db_attribute visit_observation_out_of_stock_map { attribute: er.entity.visit_observation.out_of_stock, target: { column: db.hartland.visit_observation.out_of_stock } }
+def er2db_attribute visit_observation_secondary_placement_map { attribute: er.entity.visit_observation.secondary_placement, target: { column: db.hartland.visit_observation.secondary_placement } }
+def er2db_attribute visit_observation_promo_compliant_map { attribute: er.entity.visit_observation.promo_compliant, target: { column: db.hartland.visit_observation.promo_compliant } }
+def er2db_attribute visit_observation_competitor_facings_map { attribute: er.entity.visit_observation.competitor_facings, target: { column: db.hartland.visit_observation.competitor_facings } }
+def er2db_attribute visit_observation_extra_map { attribute: er.entity.visit_observation.extra, target: { column: db.hartland.visit_observation.extra } }
+
+def er2db_entity competitor_sighting_map { entity: er.entity.competitor_sighting, target: { table: db.hartland.competitor_sighting } }
+def er2db_attribute competitor_sighting_id_map { attribute: er.entity.competitor_sighting.id, target: { column: db.hartland.competitor_sighting.competitor_sighting_id } }
+def er2db_attribute competitor_sighting_visit_id_map { attribute: er.entity.competitor_sighting.visit_id, target: { column: db.hartland.competitor_sighting.visit_id } }
+def er2db_attribute competitor_sighting_competitor_id_map { attribute: er.entity.competitor_sighting.competitor_id, target: { column: db.hartland.competitor_sighting.competitor_id } }
+def er2db_attribute competitor_sighting_competitor_product_id_map { attribute: er.entity.competitor_sighting.competitor_product_id, target: { column: db.hartland.competitor_sighting.competitor_product_id } }
+def er2db_attribute competitor_sighting_activity_kind_map { attribute: er.entity.competitor_sighting.activity_kind, target: { column: db.hartland.competitor_sighting.activity_kind } }
+def er2db_attribute competitor_sighting_observed_price_czk_map { attribute: er.entity.competitor_sighting.observed_price_czk, target: { column: db.hartland.competitor_sighting.price_seen } }
+def er2db_attribute competitor_sighting_confirmed_map { attribute: er.entity.competitor_sighting.confirmed, target: { column: db.hartland.competitor_sighting.confirmed } }
+
+def er2db_entity pos_material_map { entity: er.entity.pos_material, target: { table: db.hartland.pos_material } }
+def er2db_attribute pos_material_id_map { attribute: er.entity.pos_material.id, target: { column: db.hartland.pos_material.pos_material_id } }
+def er2db_attribute pos_material_code_map { attribute: er.entity.pos_material.code, target: { column: db.hartland.pos_material.code } }
+def er2db_attribute pos_material_name_map { attribute: er.entity.pos_material.name, target: { column: db.hartland.pos_material.name } }
+def er2db_attribute pos_material_material_type_map { attribute: er.entity.pos_material.material_type, target: { column: db.hartland.pos_material.kind } }
+def er2db_attribute pos_material_unit_cost_czk_map { attribute: er.entity.pos_material.unit_cost_czk, target: { column: db.hartland.pos_material.unit_cost } }
+def er2db_attribute pos_material_product_line_id_map { attribute: er.entity.pos_material.product_line_id, target: { column: db.hartland.pos_material.product_line_id } }
+
+def er2db_entity pos_asset_map { entity: er.entity.pos_asset, target: { table: db.hartland.pos_asset } }
+def er2db_attribute pos_asset_id_map { attribute: er.entity.pos_asset.id, target: { column: db.hartland.pos_asset.pos_asset_id } }
+def er2db_attribute pos_asset_pos_material_id_map { attribute: er.entity.pos_asset.pos_material_id, target: { column: db.hartland.pos_asset.pos_material_id } }
+def er2db_attribute pos_asset_code_map { attribute: er.entity.pos_asset.code, target: { column: db.hartland.pos_asset.asset_no } }
+def er2db_attribute pos_asset_acquired_on_map { attribute: er.entity.pos_asset.acquired_on, target: { column: db.hartland.pos_asset.acquired_on } }
+def er2db_attribute pos_asset_recorded_cost_czk_map { attribute: er.entity.pos_asset.recorded_cost_czk, target: { column: db.hartland.pos_asset.cost } }
+def er2db_attribute pos_asset_region_id_map { attribute: er.entity.pos_asset.region_id, target: { column: db.hartland.pos_asset.region_id } }
+def er2db_attribute pos_asset_condition_map { attribute: er.entity.pos_asset.condition, target: { column: db.hartland.pos_asset.condition } }
+def er2db_attribute pos_asset_written_off_on_map { attribute: er.entity.pos_asset.written_off_on, target: { column: db.hartland.pos_asset.written_off_on } }
+
+def er2db_entity pos_loan_map { entity: er.entity.pos_loan, target: { table: db.hartland.pos_loan } }
+def er2db_attribute pos_loan_id_map { attribute: er.entity.pos_loan.id, target: { column: db.hartland.pos_loan.pos_loan_id } }
+def er2db_attribute pos_loan_pos_asset_id_map { attribute: er.entity.pos_loan.pos_asset_id, target: { column: db.hartland.pos_loan.pos_asset_id } }
+def er2db_attribute pos_loan_customer_id_map { attribute: er.entity.pos_loan.customer_id, target: { column: db.hartland.pos_loan.customer_id } }
+def er2db_attribute pos_loan_store_id_map { attribute: er.entity.pos_loan.store_id, target: { column: db.hartland.pos_loan.store_id } }
+def er2db_attribute pos_loan_lent_on_map { attribute: er.entity.pos_loan.lent_on, target: { column: db.hartland.pos_loan.lent_on } }
+def er2db_attribute pos_loan_returned_on_map { attribute: er.entity.pos_loan.returned_on, target: { column: db.hartland.pos_loan.returned_on } }
+def er2db_attribute pos_loan_placed_by_id_map { attribute: er.entity.pos_loan.placed_by_id, target: { column: db.hartland.pos_loan.placed_by_employee_id } }
+def er2db_attribute pos_loan_approved_by_id_map { attribute: er.entity.pos_loan.approved_by_id, target: { column: db.hartland.pos_loan.approved_by_employee_id } }
+def er2db_attribute pos_loan_condition_on_return_map { attribute: er.entity.pos_loan.condition_on_return, target: { column: db.hartland.pos_loan.condition_on_return } }
+
+def er2db_entity rep_prompt_map { entity: er.entity.rep_prompt, target: { table: db.hartland.rep_prompt } }
+def er2db_attribute rep_prompt_id_map { attribute: er.entity.rep_prompt.id, target: { column: db.hartland.rep_prompt.rep_prompt_id } }
+def er2db_attribute rep_prompt_employee_id_map { attribute: er.entity.rep_prompt.employee_id, target: { column: db.hartland.rep_prompt.employee_id } }
+def er2db_attribute rep_prompt_customer_id_map { attribute: er.entity.rep_prompt.customer_id, target: { column: db.hartland.rep_prompt.customer_id } }
+def er2db_attribute rep_prompt_visit_id_map { attribute: er.entity.rep_prompt.visit_id, target: { column: db.hartland.rep_prompt.visit_id } }
+def er2db_attribute rep_prompt_generated_on_map { attribute: er.entity.rep_prompt.generated_on, target: { column: db.hartland.rep_prompt.generated_on } }
+def er2db_attribute rep_prompt_prompt_type_map { attribute: er.entity.rep_prompt.prompt_type, target: { column: db.hartland.rep_prompt.kind } }
+def er2db_attribute rep_prompt_prompt_rule_id_map { attribute: er.entity.rep_prompt.prompt_rule_id, target: { column: db.hartland.rep_prompt.prompt_rule_id } }
+def er2db_attribute rep_prompt_priority_map { attribute: er.entity.rep_prompt.priority, target: { column: db.hartland.rep_prompt.priority } }
+def er2db_attribute rep_prompt_payload_map { attribute: er.entity.rep_prompt.payload, target: { column: db.hartland.rep_prompt.payload } }
+def er2db_attribute rep_prompt_explanation_map { attribute: er.entity.rep_prompt.explanation, target: { column: db.hartland.rep_prompt.explanation } }
+def er2db_attribute rep_prompt_outcome_map { attribute: er.entity.rep_prompt.outcome, target: { column: db.hartland.rep_prompt.outcome } }
+def er2db_attribute rep_prompt_outcome_reason_map { attribute: er.entity.rep_prompt.outcome_reason, target: { column: db.hartland.rep_prompt.outcome_reason } }
+def er2db_attribute rep_prompt_classified_on_map { attribute: er.entity.rep_prompt.classified_on, target: { column: db.hartland.rep_prompt.classified_on } }
+def er2db_attribute rep_prompt_generated_by_map { attribute: er.entity.rep_prompt.generated_by, target: { column: db.hartland.rep_prompt.generated_by } }
+
+def er2db_entity pos_handout_map { entity: er.entity.pos_handout, target: { table: db.hartland.pos_handout } }
+def er2db_attribute pos_handout_id_map { attribute: er.entity.pos_handout.id, target: { column: db.hartland.pos_handout.pos_handout_id } }
+def er2db_attribute pos_handout_visit_id_map { attribute: er.entity.pos_handout.visit_id, target: { column: db.hartland.pos_handout.visit_id } }
+def er2db_attribute pos_handout_pos_material_id_map { attribute: er.entity.pos_handout.pos_material_id, target: { column: db.hartland.pos_handout.pos_material_id } }
+def er2db_attribute pos_handout_quantity_map { attribute: er.entity.pos_handout.quantity, target: { column: db.hartland.pos_handout.qty } }
+def er2db_attribute pos_handout_recorded_cost_czk_map { attribute: er.entity.pos_handout.recorded_cost_czk, target: { column: db.hartland.pos_handout.cost } }
+
+def er2db_entity campaign_map { entity: er.entity.campaign, target: { table: db.hartland.campaign } }
+def er2db_attribute campaign_id_map { attribute: er.entity.campaign.id, target: { column: db.hartland.campaign.campaign_id } }
+def er2db_attribute campaign_code_map { attribute: er.entity.campaign.code, target: { column: db.hartland.campaign.code } }
+def er2db_attribute campaign_name_map { attribute: er.entity.campaign.name, target: { column: db.hartland.campaign.name } }
+def er2db_attribute campaign_product_line_id_map { attribute: er.entity.campaign.product_line_id, target: { column: db.hartland.campaign.product_line_id } }
+def er2db_attribute campaign_valid_from_map { attribute: er.entity.campaign.valid_from, target: { column: db.hartland.campaign.valid_from } }
+def er2db_attribute campaign_valid_to_map { attribute: er.entity.campaign.valid_to, target: { column: db.hartland.campaign.valid_to } }
+def er2db_attribute campaign_has_tv_map { attribute: er.entity.campaign.has_tv, target: { column: db.hartland.campaign.has_tv } }
+def er2db_attribute campaign_has_outdoor_map { attribute: er.entity.campaign.has_outdoor, target: { column: db.hartland.campaign.has_outdoor } }
+def er2db_attribute campaign_has_digital_map { attribute: er.entity.campaign.has_digital, target: { column: db.hartland.campaign.has_digital } }
+def er2db_attribute campaign_has_instore_map { attribute: er.entity.campaign.has_instore, target: { column: db.hartland.campaign.has_instore } }
+def er2db_attribute campaign_budget_czk_map { attribute: er.entity.campaign.budget_czk, target: { column: db.hartland.campaign.budget } }
+def er2db_attribute campaign_owner_id_map { attribute: er.entity.campaign.owner_id, target: { column: db.hartland.campaign.owner_employee_id } }
+def er2db_attribute campaign_document_id_map { attribute: er.entity.campaign.document_id, target: { column: db.hartland.campaign.document_id } }
+
+def er2db_entity promotion_map { entity: er.entity.promotion, target: { table: db.hartland.promotion } }
+def er2db_attribute promotion_id_map { attribute: er.entity.promotion.id, target: { column: db.hartland.promotion.promotion_id } }
+def er2db_attribute promotion_code_map { attribute: er.entity.promotion.code, target: { column: db.hartland.promotion.code } }
+def er2db_attribute promotion_name_map { attribute: er.entity.promotion.name, target: { column: db.hartland.promotion.name } }
+def er2db_attribute promotion_campaign_id_map { attribute: er.entity.promotion.campaign_id, target: { column: db.hartland.promotion.campaign_id } }
+def er2db_attribute promotion_goal_map { attribute: er.entity.promotion.goal, target: { column: db.hartland.promotion.goal } }
+def er2db_attribute promotion_target_product_line_id_map { attribute: er.entity.promotion.target_product_line_id, target: { column: db.hartland.promotion.target_product_line_id } }
+def er2db_attribute promotion_target_sku_id_map { attribute: er.entity.promotion.target_sku_id, target: { column: db.hartland.promotion.target_sku_id } }
+def er2db_attribute promotion_target_uplift_pct_map { attribute: er.entity.promotion.target_uplift_pct, target: { column: db.hartland.promotion.target_uplift_pct } }
+def er2db_attribute promotion_target_period_weeks_map { attribute: er.entity.promotion.target_period_weeks, target: { column: db.hartland.promotion.target_period_weeks } }
+def er2db_attribute promotion_estimated_budget_czk_map { attribute: er.entity.promotion.estimated_budget_czk, target: { column: db.hartland.promotion.estimated_budget } }
+def er2db_attribute promotion_valid_from_map { attribute: er.entity.promotion.valid_from, target: { column: db.hartland.promotion.valid_from } }
+def er2db_attribute promotion_valid_to_map { attribute: er.entity.promotion.valid_to, target: { column: db.hartland.promotion.valid_to } }
+def er2db_attribute promotion_mechanic_map { attribute: er.entity.promotion.mechanic, target: { column: db.hartland.promotion.mechanic } }
+def er2db_attribute promotion_discount_pct_map { attribute: er.entity.promotion.discount_pct, target: { column: db.hartland.promotion.discount_pct } }
+def er2db_attribute promotion_condition_sku_id_map { attribute: er.entity.promotion.condition_sku_id, target: { column: db.hartland.promotion.condition_sku_id } }
+def er2db_attribute promotion_condition_qty_map { attribute: er.entity.promotion.condition_qty, target: { column: db.hartland.promotion.condition_qty } }
+def er2db_attribute promotion_reward_sku_id_map { attribute: er.entity.promotion.reward_sku_id, target: { column: db.hartland.promotion.reward_sku_id } }
+def er2db_attribute promotion_reward_qty_map { attribute: er.entity.promotion.reward_qty, target: { column: db.hartland.promotion.reward_qty } }
+def er2db_attribute promotion_is_mandatory_map { attribute: er.entity.promotion.is_mandatory, target: { column: db.hartland.promotion.is_mandatory } }
+def er2db_attribute promotion_is_pre_stocking_map { attribute: er.entity.promotion.is_pre_stocking, target: { column: db.hartland.promotion.is_pre_stocking } }
+def er2db_attribute promotion_owner_id_map { attribute: er.entity.promotion.owner_id, target: { column: db.hartland.promotion.owner_employee_id } }
+def er2db_attribute promotion_status_map { attribute: er.entity.promotion.status, target: { column: db.hartland.promotion.status } }
+def er2db_attribute promotion_document_id_map { attribute: er.entity.promotion.document_id, target: { column: db.hartland.promotion.document_id } }
+
+def er2db_entity promotion_eligibility_map { entity: er.entity.promotion_eligibility, target: { table: db.hartland.promotion_eligibility } }
+def er2db_attribute promotion_eligibility_id_map { attribute: er.entity.promotion_eligibility.id, target: { column: db.hartland.promotion_eligibility.promotion_eligibility_id } }
+def er2db_attribute promotion_eligibility_promotion_id_map { attribute: er.entity.promotion_eligibility.promotion_id, target: { column: db.hartland.promotion_eligibility.promotion_id } }
+def er2db_attribute promotion_eligibility_scope_kind_map { attribute: er.entity.promotion_eligibility.scope_kind, target: { column: db.hartland.promotion_eligibility.scope_kind } }
+def er2db_attribute promotion_eligibility_scope_value_map { attribute: er.entity.promotion_eligibility.scope_value, target: { column: db.hartland.promotion_eligibility.scope_value } }
+
+def er2db_entity promotion_exclusion_map { entity: er.entity.promotion_exclusion, target: { table: db.hartland.promotion_exclusion } }
+def er2db_attribute promotion_exclusion_promotion_id_map { attribute: er.entity.promotion_exclusion.promotion_id, target: { column: db.hartland.promotion_exclusion.promotion_id } }
+def er2db_attribute promotion_exclusion_excluded_promotion_id_map { attribute: er.entity.promotion_exclusion.excluded_promotion_id, target: { column: db.hartland.promotion_exclusion.excluded_promotion_id } }
+
+def er2db_entity promotion_result_map { entity: er.entity.promotion_result, target: { table: db.hartland.promotion_result } }
+def er2db_attribute promotion_result_promotion_id_map { attribute: er.entity.promotion_result.promotion_id, target: { column: db.hartland.promotion_result.promotion_id } }
+def er2db_attribute promotion_result_week_map { attribute: er.entity.promotion_result.week, target: { column: db.hartland.promotion_result.week } }
+def er2db_attribute promotion_result_baseline_cases_map { attribute: er.entity.promotion_result.baseline_cases, target: { column: db.hartland.promotion_result.baseline_cases } }
+def er2db_attribute promotion_result_actual_cases_map { attribute: er.entity.promotion_result.actual_cases, target: { column: db.hartland.promotion_result.actual_cases } }
+def er2db_attribute promotion_result_uplift_pct_map { attribute: er.entity.promotion_result.uplift_pct, target: { column: db.hartland.promotion_result.uplift_pct } }
+def er2db_attribute promotion_result_promotion_cost_czk_map { attribute: er.entity.promotion_result.promotion_cost_czk, target: { column: db.hartland.promotion_result.promotion_cost } }
+def er2db_attribute promotion_result_free_goods_cost_czk_map { attribute: er.entity.promotion_result.free_goods_cost_czk, target: { column: db.hartland.promotion_result.free_goods_cost } }
+def er2db_attribute promotion_result_incremental_net_revenue_czk_map { attribute: er.entity.promotion_result.incremental_net_revenue_czk, target: { column: db.hartland.promotion_result.incremental_net_revenue } }
+def er2db_attribute promotion_result_incremental_customer_margin_czk_map { attribute: er.entity.promotion_result.incremental_customer_margin_czk, target: { column: db.hartland.promotion_result.incremental_customer_margin } }
+
+def er2db_entity campaign_cost_map { entity: er.entity.campaign_cost, target: { table: db.hartland.campaign_cost } }
+def er2db_attribute campaign_cost_id_map { attribute: er.entity.campaign_cost.id, target: { column: db.hartland.campaign_cost.campaign_cost_id } }
+def er2db_attribute campaign_cost_campaign_id_map { attribute: er.entity.campaign_cost.campaign_id, target: { column: db.hartland.campaign_cost.campaign_id } }
+def er2db_attribute campaign_cost_month_map { attribute: er.entity.campaign_cost.month, target: { column: db.hartland.campaign_cost.month } }
+def er2db_attribute campaign_cost_media_map { attribute: er.entity.campaign_cost.media, target: { column: db.hartland.campaign_cost.media } }
+def er2db_attribute campaign_cost_recorded_amount_czk_map { attribute: er.entity.campaign_cost.recorded_amount_czk, target: { column: db.hartland.campaign_cost.amount } }
+def er2db_attribute campaign_cost_ap_invoice_id_map { attribute: er.entity.campaign_cost.ap_invoice_id, target: { column: db.hartland.campaign_cost.ap_invoice_id } }
+
+def er2db_entity document_map { entity: er.entity.document, target: { table: db.hartland.document } }
+def er2db_attribute document_id_map { attribute: er.entity.document.id, target: { column: db.hartland.document.document_id } }
+def er2db_attribute document_code_map { attribute: er.entity.document.code, target: { column: db.hartland.document.code } }
+def er2db_attribute document_family_map { attribute: er.entity.document.family, target: { column: db.hartland.document.family } }
+def er2db_attribute document_received_at_map { attribute: er.entity.document.received_at, target: { column: db.hartland.document.received_at } }
+def er2db_attribute document_channel_map { attribute: er.entity.document.channel, target: { column: db.hartland.document.channel } }
+def er2db_attribute document_sender_name_map { attribute: er.entity.document.sender_name, target: { column: db.hartland.document.sender_name } }
+def er2db_attribute document_sender_email_map { attribute: er.entity.document.sender_email, target: { column: db.hartland.document.sender_email } }
+def er2db_attribute document_sender_customer_id_map { attribute: er.entity.document.sender_customer_id, target: { column: db.hartland.document.sender_customer_id } }
+def er2db_attribute document_format_map { attribute: er.entity.document.format, target: { column: db.hartland.document.format } }
+def er2db_attribute document_file_path_map { attribute: er.entity.document.file_path, target: { column: db.hartland.document.path } }
+def er2db_attribute document_file_sha256_map { attribute: er.entity.document.file_sha256, target: { column: db.hartland.document.sha256 } }
+
+def er2db_entity complaint_map { entity: er.entity.complaint, target: { table: db.hartland.complaint } }
+def er2db_attribute complaint_id_map { attribute: er.entity.complaint.id, target: { column: db.hartland.complaint.complaint_id } }
+def er2db_attribute complaint_code_map { attribute: er.entity.complaint.code, target: { column: db.hartland.complaint.code } }
+def er2db_attribute complaint_customer_id_map { attribute: er.entity.complaint.customer_id, target: { column: db.hartland.complaint.customer_id } }
+def er2db_attribute complaint_document_id_map { attribute: er.entity.complaint.document_id, target: { column: db.hartland.complaint.document_id } }
+def er2db_attribute complaint_received_on_map { attribute: er.entity.complaint.received_on, target: { column: db.hartland.complaint.received_on } }
+def er2db_attribute complaint_complaint_type_map { attribute: er.entity.complaint.complaint_type, target: { column: db.hartland.complaint.kind } }
+def er2db_attribute complaint_sku_id_map { attribute: er.entity.complaint.sku_id, target: { column: db.hartland.complaint.sku_id } }
+def er2db_attribute complaint_sales_order_id_map { attribute: er.entity.complaint.sales_order_id, target: { column: db.hartland.complaint.sales_order_id } }
+def er2db_attribute complaint_invoice_id_map { attribute: er.entity.complaint.invoice_id, target: { column: db.hartland.complaint.invoice_id } }
+def er2db_attribute complaint_shipment_id_map { attribute: er.entity.complaint.shipment_id, target: { column: db.hartland.complaint.shipment_id } }
+def er2db_attribute complaint_severity_map { attribute: er.entity.complaint.severity, target: { column: db.hartland.complaint.severity } }
+def er2db_attribute complaint_status_map { attribute: er.entity.complaint.status, target: { column: db.hartland.complaint.status } }
+def er2db_attribute complaint_resolution_map { attribute: er.entity.complaint.resolution, target: { column: db.hartland.complaint.resolution } }
+def er2db_attribute complaint_resolved_on_map { attribute: er.entity.complaint.resolved_on, target: { column: db.hartland.complaint.resolved_on } }
+def er2db_attribute complaint_owner_id_map { attribute: er.entity.complaint.owner_id, target: { column: db.hartland.complaint.owner_employee_id } }
+def er2db_attribute complaint_source_map { attribute: er.entity.complaint.source, target: { column: db.hartland.complaint.source } }
+
+// Výhradně pro hodnotitele DocWH. Tato vazba neurčuje nabídku, navigaci ani oprávnění.
+def er2db_entity document_golden_map { entity: er.entity.document_golden, target: { table: db.hartland.document_golden } }
+def er2db_attribute document_golden_document_id_map { attribute: er.entity.document_golden.document_id, target: { column: db.hartland.document_golden.document_id } }
+def er2db_attribute document_golden_schema_map { attribute: er.entity.document_golden.schema, target: { column: db.hartland.document_golden.schema } }
+def er2db_attribute document_golden_payload_map { attribute: er.entity.document_golden.payload, target: { column: db.hartland.document_golden.payload } }
+def er2db_attribute document_golden_mentions_map { attribute: er.entity.document_golden.mentions, target: { column: db.hartland.document_golden.mentions } }
+
+def er2db_entity shop_receipt_map { entity: er.entity.shop_receipt, target: { table: db.hartland.shop_receipt } }
+def er2db_attribute shop_receipt_id_map { attribute: er.entity.shop_receipt.id, target: { column: db.hartland.shop_receipt.shop_receipt_id } }
+def er2db_attribute shop_receipt_site_id_map { attribute: er.entity.shop_receipt.site_id, target: { column: db.hartland.shop_receipt.site_id } }
+def er2db_attribute shop_receipt_issued_at_map { attribute: er.entity.shop_receipt.issued_at, target: { column: db.hartland.shop_receipt.at } }
+def er2db_attribute shop_receipt_register_no_map { attribute: er.entity.shop_receipt.register_no, target: { column: db.hartland.shop_receipt.register_no } }
+def er2db_attribute shop_receipt_gross_amount_czk_map { attribute: er.entity.shop_receipt.gross_amount_czk, target: { column: db.hartland.shop_receipt.gross_amount } }
+def er2db_attribute shop_receipt_payment_method_map { attribute: er.entity.shop_receipt.payment_method, target: { column: db.hartland.shop_receipt.payment_method } }
+
+def er2db_entity menu_item_map { entity: er.entity.menu_item, target: { table: db.hartland.menu_item } }
+def er2db_attribute menu_item_id_map { attribute: er.entity.menu_item.id, target: { column: db.hartland.menu_item.menu_item_id } }
+def er2db_attribute menu_item_code_map { attribute: er.entity.menu_item.code, target: { column: db.hartland.menu_item.code } }
+def er2db_attribute menu_item_name_map { attribute: er.entity.menu_item.name, target: { column: db.hartland.menu_item.name } }
+def er2db_attribute menu_item_gross_price_czk_map { attribute: er.entity.menu_item.gross_price_czk, target: { column: db.hartland.menu_item.price_gross } }
+def er2db_attribute menu_item_vat_rate_map { attribute: er.entity.menu_item.vat_rate, target: { column: db.hartland.menu_item.vat_rate } }
+def er2db_attribute menu_item_ingredient_sku_id_map { attribute: er.entity.menu_item.ingredient_sku_id, target: { column: db.hartland.menu_item.consumes_sku_id } }
+def er2db_attribute menu_item_ingredient_qty_g_map { attribute: er.entity.menu_item.ingredient_qty_g, target: { column: db.hartland.menu_item.consumes_qty_g } }
+
+def er2db_entity shop_receipt_line_map { entity: er.entity.shop_receipt_line, target: { table: db.hartland.shop_receipt_line } }
+def er2db_attribute shop_receipt_line_id_map { attribute: er.entity.shop_receipt_line.id, target: { column: db.hartland.shop_receipt_line.shop_receipt_line_id } }
+def er2db_attribute shop_receipt_line_shop_receipt_id_map { attribute: er.entity.shop_receipt_line.shop_receipt_id, target: { column: db.hartland.shop_receipt_line.shop_receipt_id } }
+def er2db_attribute shop_receipt_line_sku_id_map { attribute: er.entity.shop_receipt_line.sku_id, target: { column: db.hartland.shop_receipt_line.sku_id } }
+def er2db_attribute shop_receipt_line_menu_item_id_map { attribute: er.entity.shop_receipt_line.menu_item_id, target: { column: db.hartland.shop_receipt_line.menu_item_id } }
+def er2db_attribute shop_receipt_line_quantity_map { attribute: er.entity.shop_receipt_line.quantity, target: { column: db.hartland.shop_receipt_line.qty } }
+def er2db_attribute shop_receipt_line_gross_unit_price_czk_map { attribute: er.entity.shop_receipt_line.gross_unit_price_czk, target: { column: db.hartland.shop_receipt_line.unit_price_gross } }
+def er2db_attribute shop_receipt_line_vat_rate_map { attribute: er.entity.shop_receipt_line.vat_rate, target: { column: db.hartland.shop_receipt_line.vat_rate } }

@@ -1,0 +1,137 @@
+package hartland
+
+model er
+
+def entity customer {
+    // Kmenová entita.
+    description: "Jeden řádek představuje obchodního partnera Hartlandu včetně potenciálních a ztracených zákazníků."
+    displayLabel: { cs: "Zákazník" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id                 { type: bigint, isKey: true },
+        def attribute code               { type: text },
+        def attribute name               { type: text },
+        def attribute channel { type: text, valueLabels: { "big_retail": { cs: "Velké řetězce" }, "small_retail": { cs: "Tradiční trh" }, "gas_ka": { cs: "Čerpací stanice – klíčoví zákazníci" }, "own_shops": { cs: "Vlastní prodejny" }, "web": { cs: "E-shop" }, "vending": { cs: "Automaty" }, "horeca": { cs: "Gastro" } } },
+        def attribute sub_channel { type: text, optional: true, valueLabels: { "special_retail": { cs: "Čerpací stanice v tradičním trhu" } } },
+        def attribute chain_id           { type: bigint, optional: true },
+        def attribute store_id           { type: bigint, optional: true },
+        def attribute okres_id           { type: bigint, optional: true },
+        def attribute legal_form         { type: text, optional: true },
+        def attribute vat_id             { type: text, optional: true },
+        def attribute payment_terms_days { type: int },
+        def attribute credit_limit       { type: { type: decimal, length: 14, precision: 2 }, optional: true },
+        def attribute price_list_channel { type: text, valueLabels: { "big_retail": { cs: "Velké řetězce" }, "small_retail": { cs: "Tradiční trh" }, "gas_ka": { cs: "Čerpací stanice – klíčoví zákazníci" }, "own_shops": { cs: "Vlastní prodejny" }, "web": { cs: "E-shop" }, "vending": { cs: "Automaty" }, "horeca": { cs: "Gastro" } } },
+        def attribute relationship_from  { type: date, optional: true },
+        def attribute relationship_to    { type: date, optional: true },
+        def attribute status { type: text, valueLabels: { "potential": { cs: "Potenciální" }, "active": { cs: "Aktivní" }, "lost": { cs: "Ztracený" } } }
+    ]
+}
+
+def entity store {
+    // Kmenová entita.
+    description: "Jeden řádek představuje fyzickou provozovnu z mapy trhu bez ohledu na její obchodní vztah s Hartlandem."
+    displayLabel: { cs: "Prodejna" }
+    semantics { name: name, code: osm_id }
+    attributes: [
+        def attribute id           { type: bigint, isKey: true },
+        def attribute osm_id       { type: text },
+        def attribute name         { type: text },
+        def attribute osm_brand    { type: text, optional: true },
+        def attribute chain_id     { type: bigint, optional: true },
+        def attribute store_class { type: text, valueLabels: { "hyper": { cs: "Hypermarket" }, "super": { cs: "Supermarket" }, "discount": { cs: "Diskont" }, "convenience": { cs: "Večerka" }, "minimarket": { cs: "Minimarket" }, "village": { cs: "Venkovská prodejna" }, "petrol": { cs: "Čerpací stanice" }, "horeca": { cs: "Gastro provoz" } } },
+        def attribute size_class { type: text, valueLabels: { "S": { cs: "Malá" }, "M": { cs: "Střední" }, "L": { cs: "Velká" } } },
+        def attribute street_type { type: text, valueLabels: { "high_street": { cs: "Hlavní třída" }, "residential": { cs: "Obytná čtvrť" }, "village": { cs: "Vesnice" }, "transport_hub": { cs: "Dopravní uzel" }, "shopping_centre": { cs: "Nákupní centrum" }, "petrol": { cs: "Čerpací stanice" } } },
+        def attribute weekly_hours { type: { type: decimal, length: 5, precision: 1 } },
+        def attribute sunday_open  { type: bool },
+        def attribute lat          { type: { type: decimal, length: 9, precision: 6 } },
+        def attribute lon          { type: { type: decimal, length: 9, precision: 6 } },
+        def attribute street       { type: text, optional: true },
+        def attribute town         { type: text, optional: true },
+        def attribute postcode     { type: text, optional: true },
+        def attribute okres_id     { type: bigint },
+        def attribute area_id      { type: bigint },
+        def attribute opened_on    { type: date, optional: true },
+        def attribute closed_on    { type: date, optional: true }
+    ]
+}
+
+def entity chain {
+    // Kmenová entita.
+    description: "Jeden řádek představuje maloobchodní síť, síť čerpacích stanic nebo franšízu."
+    displayLabel: { cs: "Řetězec" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id             { type: bigint, isKey: true },
+        def attribute code           { type: text },
+        def attribute name           { type: text },
+        def attribute chain_type { type: text, valueLabels: { "modern_trade": { cs: "Moderní trh" }, "petrol": { cs: "Čerpací stanice" }, "convenience_franchise": { cs: "Franšízová síť" }, "cooperative": { cs: "Družstvo" } } },
+        def attribute is_key_account { type: bool }
+    ]
+}
+
+def entity delivery_point {
+    // Kmenová entita.
+    description: "Jeden řádek představuje místo, kam se danému zákazníkovi doručuje z obsluhujícího distribučního centra."
+    displayLabel: { cs: "Místo dodání" }
+    semantics { name: name }
+    attributes: [
+        def attribute id                { type: bigint, isKey: true },
+        def attribute customer_id       { type: bigint },
+        def attribute store_id          { type: bigint, optional: true },
+        def attribute name              { type: text },
+        def attribute street            { type: text, optional: true },
+        def attribute town              { type: text },
+        def attribute postcode          { type: text, optional: true },
+        def attribute okres_id          { type: bigint },
+        def attribute lat               { type: { type: decimal, length: 9, precision: 6 }, optional: true },
+        def attribute lon               { type: { type: decimal, length: 9, precision: 6 }, optional: true },
+        def attribute serving_dc_id     { type: bigint },
+        def attribute window_from       { type: time, optional: true },
+        def attribute window_to         { type: time, optional: true },
+        def attribute unloading_minutes { type: int }
+    ]
+}
+
+def entity lifecycle_phase {
+    // Kmenová entita.
+    description: "Jeden řádek představuje jednu časově vymezenou fázi zákazníka."
+    displayLabel: { cs: "Fáze zákazníka" }
+    attributes: [
+        def attribute id          { type: bigint, isKey: true },
+        def attribute customer_id { type: bigint },
+        def attribute phase { type: text, valueLabels: { "potential": { cs: "Potenciální" }, "occasional": { cs: "Příležitostný" }, "regular": { cs: "Pravidelný" }, "vip": { cs: "VIP" }, "lost": { cs: "Ztracený" } } },
+        def attribute valid_from  { type: date },
+        def attribute valid_to    { type: date },
+        def attribute reason      { type: text, optional: true }
+    ]
+}
+
+def entity competitor {
+    // Kmenová entita.
+    description: "Jeden řádek představuje fiktivní konkurenční značku v jedné obchodní oblasti."
+    displayLabel: { cs: "Konkurent" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id            { type: bigint, isKey: true },
+        def attribute code          { type: text, valueLabels: { "KAVALIR": { cs: "Kavalír" }, "NORDCAFE": { cs: "Nordcafé" }, "POLEVKARNA": { cs: "Polévkárna" }, "ZLATA-VYVARKA": { cs: "Zlatá vývarka" } } },
+        def attribute name          { type: text },
+        def attribute business_code { type: text }
+    ]
+}
+
+def entity competitor_product {
+    // Kmenová entita.
+    description: "Jeden řádek představuje výrobek konkurenta s přiřazeným produktem Hartlandu a referenčními údaji pro srovnání."
+    displayLabel: { cs: "Konkurenční výrobek" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id                  { type: bigint, isKey: true },
+        def attribute competitor_id       { type: bigint },
+        def attribute code                { type: text },
+        def attribute name                { type: text },
+        def attribute hartland_product_id { type: bigint },
+        def attribute strengths           { type: text },
+        def attribute weaknesses          { type: text },
+        def attribute typical_price_czk   { type: { type: decimal, length: 14, precision: 2 } }
+    ]
+}

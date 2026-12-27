@@ -1,0 +1,249 @@
+package hartland
+
+model er
+
+def entity tourplan {
+    description: "Jeden řádek zachycuje platný cyklus návštěv zaměstnance v jedné prodejně."
+    displayLabel: { cs: "Plán návštěv" }
+    labelPlural: "plány návštěv"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute employee_id { type: bigint },
+        def attribute store_id { type: bigint },
+        def attribute customer_id { type: bigint, optional: true },
+        def attribute cycle_weeks { type: int },
+        def attribute weekday { type: int },
+        def attribute valid_from { type: date, description: "První den platnosti včetně." },
+        def attribute valid_to { type: date, description: "Poslední den platnosti včetně, přičemž 9999-12-31 označuje otevřený konec." }
+    ]
+}
+
+def entity visit_plan {
+    description: "Jeden řádek zachycuje plánovanou návštěvu prodejny v konkrétním dni."
+    displayLabel: { cs: "Plánovaná návštěva" }
+    labelPlural: "plánované návštěvy"
+    // NH-D156 · Transakční entita.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute tourplan_id { type: bigint },
+        def attribute planned_day { type: date },
+        def attribute employee_id { type: bigint },
+        def attribute store_id { type: bigint }
+    ]
+}
+
+def entity visit {
+    description: "Jeden řádek představuje uskutečněnou návštěvu prodejny, plánovanou nebo neplánovanou, s evidovaným výsledkem."
+    displayLabel: { cs: "Návštěva" }
+    labelPlural: "návštěvy"
+    // NH-D156 · Transakční entita.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute visit_plan_id { type: bigint, optional: true, description: "Odkaz na plánovanou návštěvu, pokud se uskutečněná návštěva váže k plánu." },
+        def attribute employee_id { type: bigint },
+        def attribute store_id { type: bigint },
+        def attribute customer_id { type: bigint, optional: true },
+        def attribute day { type: date },
+        def attribute arrived_at { type: datetime, optional: true, description: "Evidovaný čas příchodu." },
+        def attribute left_at { type: datetime, optional: true, description: "Evidovaný čas odchodu." },
+        def attribute visit_type {
+            type: text,
+            valueLabels: {
+                "sales":         { cs: "Obchodní" },
+                "merchandising": { cs: "Péče o regál" },
+                "acquisition":   { cs: "Akvizice" }
+            }
+        },
+        def attribute outcome {
+            type: text,
+            valueLabels: {
+                "order":     { cs: "Objednávka" },
+                "no_order":  { cs: "Bez objednávky" },
+                "closed":    { cs: "Zavřeno" },
+                "refused":   { cs: "Odmítnuto" },
+                "not_found": { cs: "Nenalezeno" }
+            }
+        },
+        def attribute note { type: text, optional: true },
+        def attribute recorded { type: bool, description: "Příznak zápisu uskutečněné návštěvy." }
+    ]
+}
+
+def entity visit_observation {
+    description: "Jeden řádek zachycuje stav vystavení jedné produktové řady při jedné návštěvě."
+    displayLabel: { cs: "Pozorování při návštěvě" }
+    labelPlural: "pozorování při návštěvě"
+    // NH-D156 · Transakční entita.
+    attributes: [
+        def attribute visit_id { type: bigint, isKey: true },
+        def attribute product_line_id { type: bigint, isKey: true },
+        def attribute facings { type: int },
+        def attribute shelf_share_pct { type: { type: decimal, length: 5, precision: 2 } },
+        def attribute out_of_stock { type: bool },
+        def attribute secondary_placement { type: bool },
+        def attribute promo_compliant { type: bool, optional: true, description: "Vyhodnocení dodržení promoce. Prázdná hodnota znamená, že se vyhodnocení nepoužilo." },
+        def attribute competitor_facings { type: int },
+        def attribute extra { type: text, optional: true, description: "Doplňující údaje uložené v PostgreSQL jako JSONB, v DB modelu deklarované jako text." }
+    ]
+}
+
+def entity competitor_sighting {
+    description: "Jeden řádek zachycuje zaznamenanou aktivitu konkurenta při návštěvě s případným výrobkem a zjištěnou cenou."
+    displayLabel: { cs: "Zjištění o konkurenci" }
+    labelPlural: "zjištění o konkurenci"
+    // NH-D156 · Transakční entita.
+    // Text zjištění čeká na deklaraci fyzického sloupce description v DB modelu podle ttr-core#353.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute visit_id { type: bigint },
+        def attribute competitor_id { type: bigint },
+        def attribute competitor_product_id { type: bigint, optional: true },
+        def attribute activity_kind {
+            type: text,
+            valueLabels: {
+                "promotion": { cs: "Akce" },
+                "listing":   { cs: "Nové zalistování" },
+                "display":   { cs: "Vystavení" },
+                "price_cut": { cs: "Snížení ceny" }
+            }
+        },
+        def attribute observed_price_czk { type: { type: decimal, length: 14, precision: 2 }, optional: true, description: "Evidovaná zjištěná cena v Kč, pokud je uvedena." },
+        def attribute confirmed { type: bool }
+    ]
+}
+
+def entity pos_material {
+    description: "Jeden řádek představuje katalogový druh drobného materiálu nebo inventarizovaného vybavení prodejny."
+    displayLabel: { cs: "Prodejní materiál" }
+    labelPlural: "prodejní materiály"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute code { type: text },
+        def attribute name { type: text },
+        def attribute material_type {
+            type: text,
+            valueLabels: {
+                "giveaway": { cs: "Drobný materiál" },
+                "asset":    { cs: "Inventář" }
+            }
+        },
+        def attribute unit_cost_czk { type: { type: decimal, length: 14, precision: 2 }, description: "Evidovaná částka za jednotku materiálu v Kč." },
+        def attribute product_line_id { type: bigint, optional: true }
+    ]
+}
+
+def entity pos_asset {
+    description: "Jeden řádek představuje jeden inventarizovaný kus vybavení prodejny, například stojan nebo lednici."
+    displayLabel: { cs: "Stojan" }
+    labelPlural: "stojany"
+    // NH-D156 · Kmenová entita.
+    semantics { code: code }
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute pos_material_id { type: bigint },
+        def attribute code { type: text, description: "Jedinečné inventární číslo kusu." },
+        def attribute acquired_on { type: date },
+        def attribute recorded_cost_czk { type: { type: decimal, length: 14, precision: 2 }, description: "Uložená částka pořízení kusu v Kč." },
+        def attribute region_id { type: bigint },
+        def attribute condition {
+            type: text,
+            valueLabels: {
+                "new":     { cs: "Nový" },
+                "good":    { cs: "Dobrý" },
+                "worn":    { cs: "Opotřebený" },
+                "damaged": { cs: "Poškozený" }
+            }
+        },
+        def attribute written_off_on { type: date, optional: true }
+    ]
+}
+
+def entity pos_loan {
+    description: "Jeden řádek zachycuje jednu zápůjčku inventarizovaného kusu zákazníkovi včetně případného vrácení."
+    displayLabel: { cs: "Zápůjčka vybavení" }
+    labelPlural: "zápůjčky vybavení"
+    // NH-D156 · Transakční entita.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute pos_asset_id { type: bigint },
+        def attribute customer_id { type: bigint },
+        def attribute store_id { type: bigint, optional: true },
+        def attribute lent_on { type: date, description: "První den zápůjčky včetně." },
+        def attribute returned_on { type: date, optional: true, description: "Den evidovaného vrácení už do trvání zápůjčky nepatří." },
+        def attribute placed_by_id { type: bigint, description: "Zaměstnanec, který vybavení umístil." },
+        def attribute approved_by_id { type: bigint, description: "Zaměstnanec, který zápůjčku schválil." },
+        def attribute condition_on_return {
+            type: text,
+            optional: true,
+            valueLabels: {
+                "new":     { cs: "Nový" },
+                "good":    { cs: "Dobrý" },
+                "worn":    { cs: "Opotřebený" },
+                "damaged": { cs: "Poškozený" }
+            }
+        }
+    ]
+}
+
+def entity rep_prompt {
+    description: "Jeden řádek zachycuje podnět pro zaměstnance a zákazníka s případnou návštěvou a případným vyhodnocením."
+    displayLabel: { cs: "Podnět" }
+    labelPlural: "podněty"
+    // NH-D156 · Transakční entita.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute employee_id { type: bigint },
+        def attribute customer_id { type: bigint },
+        def attribute visit_id { type: bigint, optional: true },
+        def attribute generated_on { type: date },
+        def attribute prompt_type {
+            type: text,
+            valueLabels: {
+                "mandatory_promotion": { cs: "Povinná promoce" },
+                "unsupplied_items":    { cs: "Neodebírané artikly" },
+                "pos_placement":       { cs: "Umístění stojanu" },
+                "competitor_response": { cs: "Reakce na konkurenci" },
+                "ai_tip":              { cs: "Tip umělé inteligence" },
+                "debt":                { cs: "Pohledávka po splatnosti" }
+            }
+        },
+        def attribute prompt_rule_id { type: bigint, optional: true },
+        def attribute priority { type: int },
+        def attribute payload { type: text, description: "Uložené údaje podnětu ve formátu JSON." },
+        def attribute explanation { type: text },
+        def attribute outcome {
+            type: text,
+            valueLabels: {
+                "successful":    { cs: "Úspěšný" },
+                "unsuccessful":  { cs: "Neúspěšný" },
+                "not_discussed": { cs: "Neprobráno" },
+                "rejected":      { cs: "Odmítnutý" },
+                "open":          { cs: "Otevřený" }
+            }
+        },
+        def attribute outcome_reason { type: text, optional: true },
+        def attribute classified_on { type: date, optional: true },
+        def attribute generated_by {
+            type: text,
+            valueLabels: {
+                "rules": { cs: "Pravidla" },
+                "agent": { cs: "Agent" }
+            }
+        }
+    ]
+}
+
+def entity pos_handout {
+    description: "Jeden řádek zachycuje dávku materiálu předanou při návštěvě a pro její kontext se ptejte na návštěvu."
+    // NH-D156 · Transakční entita.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute visit_id { type: bigint },
+        def attribute pos_material_id { type: bigint },
+        def attribute quantity { type: int },
+        def attribute recorded_cost_czk { type: { type: decimal, length: 14, precision: 2 }, description: "Částka za předaný materiál evidovaná ve zdroji v Kč." }
+    ]
+}

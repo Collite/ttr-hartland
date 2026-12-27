@@ -1,0 +1,116 @@
+package hartland
+
+model er
+
+// Transakční entita.
+def entity sales_order {
+    description: "Jedna objednávka eviduje zákazníka, místo dodání, distribuční centrum a zaznamenaný stav."
+    displayLabel: { cs: "Prodejní objednávka" }
+    semantics { code: code }
+    attributes: [
+        def attribute id                { type: bigint, isKey: true },
+        def attribute code              { type: text, description: "Číslo objednávky." },
+        def attribute customer_id       { type: bigint },
+        def attribute delivery_point_id { type: bigint },
+        def attribute channel { type: text, valueLabels: { "big_retail": { cs: "Velké řetězce" }, "small_retail": { cs: "Tradiční trh" }, "gas_ka": { cs: "Čerpací stanice – klíčoví zákazníci" }, "own_shops": { cs: "Vlastní prodejny" }, "web": { cs: "E-shop" }, "vending": { cs: "Automaty" }, "horeca": { cs: "Gastro" } } },
+        def attribute ordered_on        { type: date },
+        def attribute requested_on      { type: date },
+        def attribute source { type: text, valueLabels: { "visit": { cs: "Návštěva" }, "phone": { cs: "Telefon" }, "portal": { cs: "Portál" }, "edi": { cs: "Elektronická výměna dat" }, "web": { cs: "E-shop" }, "replenishment": { cs: "Doplnění zásob" } } },
+        def attribute taken_by_id       { type: bigint, optional: true },
+        def attribute visit_id          { type: bigint, optional: true },
+        def attribute status { type: text, valueLabels: { "open": { cs: "Otevřená" }, "held": { cs: "Pozastavená" }, "released": { cs: "Uvolněná" }, "shipped": { cs: "Odeslaná" }, "invoiced": { cs: "Vyfakturovaná" }, "cancelled": { cs: "Zrušená" } } },
+        def attribute hold_reason { type: text, optional: true, valueLabels: { "credit_limit": { cs: "Překročený úvěrový limit" }, "overdue": { cs: "Faktury po splatnosti" } } },
+        def attribute dc_id             { type: bigint }
+    ]
+}
+
+// Interní transakční zdroj.
+def entity sales_order_line {
+    description: "Jeden očíslovaný řádek objednávky včetně případného bezplatného zboží slouží jako interní zdroj pro dotazy na prodej."
+    attributes: [
+        def attribute id                  { type: bigint, isKey: true },
+        def attribute sales_order_id      { type: bigint },
+        def attribute line_no             { type: int },
+        def attribute sku_id              { type: bigint },
+        def attribute qty_cases           { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute qty_pieces          { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute list_price_case     { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute discount_total_case { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute discount_total      { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute invoice_price_case  { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute is_free_goods       { type: bool },
+        def attribute purchase_price_case { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute inbound_cost_case   { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute warehouse_cost_case { type: { type: decimal, length: 14, precision: 2 }, optional: true },
+        def attribute delivery_cost_case  { type: { type: decimal, length: 14, precision: 2 }, optional: true },
+        def attribute marketing_cost_case { type: { type: decimal, length: 14, precision: 2 }, optional: true },
+        def attribute vat_rate            { type: { type: decimal, length: 5, precision: 2 } }
+    ]
+}
+
+// Interní transakční zdroj.
+def entity sales_order_line_discount {
+    description: "Jedna sleva použitá v daném pořadí na objednávkovém řádku slouží jako interní zdroj pro dotazy na obchodní slevy."
+    attributes: [
+        def attribute sales_order_line_id { type: bigint, isKey: true },
+        def attribute sequence            { type: int, isKey: true },
+        def attribute discount_type       { type: text },
+        def attribute code                { type: text },
+        def attribute promotion_id        { type: bigint, optional: true },
+        def attribute price_agreement_id  { type: bigint, optional: true },
+        def attribute pct                 { type: { type: decimal, length: 5, precision: 2 }, optional: true },
+        def attribute amount_case         { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute amount_line         { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute budget { type: text, valueLabels: { "sales": { cs: "Obchod" }, "marketing": { cs: "Marketing" } } }
+    ]
+}
+
+// Transakční entita.
+def entity return {
+    description: "Jeden záznam o vráceném zboží na řádku objednávky s případným odkazem na dobropis."
+    displayLabel: { cs: "Vratka" }
+    attributes: [
+        def attribute id                  { type: bigint, isKey: true },
+        def attribute customer_id         { type: bigint },
+        def attribute sales_order_line_id { type: bigint },
+        def attribute returned_on         { type: date },
+        def attribute qty_cases           { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute reason { type: text, valueLabels: { "damaged": { cs: "Poškozené zboží" }, "expired": { cs: "Prošlá trvanlivost" }, "wrong": { cs: "Chybná dodávka" } } },
+        def attribute credit_invoice_id   { type: bigint, optional: true }
+    ]
+}
+
+// Transakční entita nad pohledem. Klíč čtení pochází z hlavičky reklamace.
+def entity return_request {
+    description: "Jeden požadavek s evidovaným zákazníkem a objednávkou a se stavem odvozeným stávajícím pohledem z řádků."
+    displayLabel: { cs: "Reklamace" }
+    attributes: [
+        def attribute id             { type: bigint, isKey: true },
+        def attribute customer_id    { type: bigint },
+        def attribute sales_order_id { type: bigint },
+        def attribute channel        { type: text },
+        def attribute requested_on   { type: date },
+        def attribute status         { type: text },
+        def attribute document_id    { type: bigint, optional: true },
+        def attribute source         { type: text }
+    ]
+}
+
+// Interní transakční zdroj.
+def entity return_request_line {
+    description: "Jeden řádek reklamace s množstvím, položkou, důvodem, požadovaným řešením a stavem slouží jako interní zdroj pro dotazy na reklamaci."
+    attributes: [
+        def attribute id                   { type: bigint, isKey: true },
+        def attribute request_id           { type: bigint },
+        def attribute line_no              { type: int },
+        def attribute sku_id               { type: bigint },
+        def attribute quantity             { type: int },
+        def attribute unit_price_czk       { type: { type: decimal, length: 12, precision: 2 } },
+        def attribute reason               { type: text },
+        def attribute requested_resolution { type: text },
+        def attribute requested_sku_id     { type: bigint, optional: true },
+        def attribute status               { type: text },
+        def attribute way                  { type: text, optional: true },
+        def attribute customer_id          { type: bigint }
+    ]
+}

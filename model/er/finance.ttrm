@@ -1,0 +1,151 @@
+package hartland
+
+model er
+
+// Transakční entita.
+def entity invoice {
+    description: "Jeden vystavený doklad včetně dobropisů a vnitropodnikových faktur."
+    displayLabel: { cs: "Faktura" }
+    semantics { code: code }
+    attributes: [
+        def attribute id               { type: bigint, isKey: true },
+        def attribute code             { type: text, description: "Číslo faktury." },
+        def attribute invoice_type     { type: text },
+        def attribute customer_id      { type: bigint, optional: true },
+        def attribute issuer_id        { type: bigint },
+        def attribute issued_on        { type: date },
+        def attribute due_on           { type: date },
+        def attribute net_amount_czk   { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute vat_amount_czk   { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute gross_amount_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute shipment_id      { type: bigint, optional: true },
+        def attribute sales_order_id   { type: bigint, optional: true },
+        def attribute status { type: text, valueLabels: { "open": { cs: "Otevřená" }, "paid": { cs: "Zaplacená" }, "partly_paid": { cs: "Částečně zaplacená" }, "overdue": { cs: "Po splatnosti" }, "written_off": { cs: "Odepsaná" } } }
+    ]
+}
+
+// Interní transakční zdroj.
+def entity invoice_line {
+    description: "Jeden řádek faktury nebo dobropisu s množstvím, částkami a případným důvodem dobropisu slouží jako interní zdroj pro dotazy na kontext faktury."
+    attributes: [
+        def attribute id                  { type: bigint, isKey: true },
+        def attribute invoice_id          { type: bigint },
+        def attribute sales_order_line_id { type: bigint, optional: true },
+        def attribute qty_cases           { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute net_amount_czk      { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute vat_rate            { type: { type: decimal, length: 5, precision: 2 } },
+        def attribute vat_amount_czk      { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute credit_reason       { type: text, optional: true }
+    ]
+}
+
+// Transakční entita.
+def entity payment {
+    description: "Jeden evidovaný platební záznam zákazníka včetně data, částky a způsobu."
+    displayLabel: { cs: "Platba" }
+    attributes: [
+        def attribute id          { type: bigint, isKey: true },
+        def attribute customer_id { type: bigint },
+        def attribute received_on { type: date },
+        def attribute amount_czk  { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute method { type: text, valueLabels: { "transfer": { cs: "Převodem" }, "card": { cs: "Kartou" }, "prepaid": { cs: "Předem" }, "cash": { cs: "Hotově" } } }
+    ]
+}
+
+// Interní strukturální vazba platby na fakturu.
+def entity payment_allocation {
+    description: "Jedna uložená dvojice platby a faktury s částkou slouží jako interní zdroj pro dotazy na uhrazenou a otevřenou částku pohledávky."
+    attributes: [
+        def attribute payment_id { type: bigint, isKey: true },
+        def attribute invoice_id { type: bigint, isKey: true },
+        def attribute amount_czk { type: { type: decimal, length: 14, precision: 2 } }
+    ]
+}
+
+// Transakční entita.
+def entity dunning {
+    description: "Jedna odeslaná upomínka k faktuře s uvedeným stupněm a datem."
+    displayLabel: { cs: "Upomínka" }
+    attributes: [
+        def attribute id         { type: bigint, isKey: true },
+        def attribute invoice_id { type: bigint },
+        def attribute level      { type: int },
+        def attribute sent_on    { type: date }
+    ]
+}
+
+// Transakční entita.
+def entity ap_invoice {
+    description: "Jeden přijatý doklad s typem podkladu, splatností a případným datem zaplacení."
+    displayLabel: { cs: "Dodavatelská faktura" }
+    attributes: [
+        def attribute id             { type: bigint, isKey: true },
+        def attribute supplier_id    { type: bigint },
+        def attribute issued_on      { type: date },
+        def attribute due_on         { type: date },
+        def attribute net_amount_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute vat_amount_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute ref_kind { type: text, valueLabels: { "purchase_order": { cs: "Nákupní objednávka" }, "route_batch": { cs: "Dávka tras" }, "dc_invoice": { cs: "Faktura distribučního centra" }, "campaign_cost": { cs: "Náklad kampaně" }, "admin": { cs: "Správní náklad" } } },
+        def attribute ref_id         { type: bigint, optional: true },
+        def attribute paid_on        { type: date, optional: true }
+    ]
+}
+
+// Transakční entita.
+def entity gl_journal {
+    description: "Jeden měsíční záznam účtu se zdrojem a případnými dimenzemi."
+    displayLabel: { cs: "Účetní zápis" }
+    attributes: [
+        def attribute id              { type: bigint, isKey: true },
+        def attribute month           { type: date },
+        def attribute gl_account_id   { type: bigint },
+        def attribute cost_centre_id  { type: bigint, optional: true },
+        def attribute product_line_id { type: bigint, optional: true },
+        def attribute channel { type: text, optional: true, valueLabels: { "big_retail": { cs: "Velké řetězce" }, "small_retail": { cs: "Tradiční trh" }, "gas_ka": { cs: "Čerpací stanice – klíčoví zákazníci" }, "own_shops": { cs: "Vlastní prodejny" }, "web": { cs: "E-shop" }, "vending": { cs: "Automaty" }, "horeca": { cs: "Gastro" } } },
+        def attribute amount_czk      { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute source { type: text, valueLabels: { "documents": { cs: "Doklady" }, "allocation": { cs: "Alokace" }, "manual": { cs: "Ruční zápis" } } }
+    ]
+}
+
+// Kmenová entita.
+def entity gl_account {
+    description: "Jeden účet účtové osnovy s kódem, názvem a typem."
+    displayLabel: { cs: "Účet hlavní knihy" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id           { type: bigint, isKey: true },
+        def attribute code         { type: text },
+        def attribute name         { type: text },
+        def attribute account_type { type: text },
+        def attribute pl_line { type: text, optional: true, valueLabels: { "gross_revenue": { cs: "Hrubé tržby" }, "discount_volume": { cs: "Objemové slevy" }, "discount_cross_sell": { cs: "Slevy za šíři sortimentu" }, "discount_agreed": { cs: "Dohodnuté slevy" }, "discount_individual": { cs: "Individuální ceny" }, "discount_promotion": { cs: "Promoční slevy" }, "free_goods_value": { cs: "Zboží zdarma" }, "cogs": { cs: "Náklady na prodané zboží" }, "delivery_cost": { cs: "Náklady na doručení" }, "warehouse_cost": { cs: "Náklady na skladování" }, "marketing_cost": { cs: "Marketingové náklady" }, "admin_cost": { cs: "Správní náklady" }, "financing_cost": { cs: "Finanční náklady" } } },
+        def attribute vat_rate     { type: { type: decimal, length: 5, precision: 2 }, optional: true }
+    ]
+}
+
+// Kmenová entita.
+def entity supplier {
+    description: "Jeden dodavatel pro evidenci přijatých faktur s případnou vazbou na právní subjekt."
+    displayLabel: { cs: "Dodavatel" }
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id              { type: bigint, isKey: true },
+        def attribute code            { type: text },
+        def attribute name            { type: text },
+        def attribute supplier_type   { type: text },
+        def attribute legal_entity_id { type: bigint, optional: true }
+    ]
+}
+
+// Interní kmenová evidence. Obchodní objekt pro dotazy zatím není určen.
+def entity asset_register {
+    description: "Jedna interně evidovaná majetková položka, u vybavení prodejen případně souhrnná, zachycuje datum pořízení, cenu a dobu životnosti; samostatný objekt pro obchodní dotazy zatím není určen."
+    attributes: [
+        def attribute id                 { type: bigint, isKey: true },
+        def attribute code               { type: text },
+        def attribute name               { type: text },
+        def attribute cost_centre_id     { type: bigint },
+        def attribute acquired_on        { type: date },
+        def attribute recorded_cost_czk  { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute useful_life_months { type: int }
+    ]
+}

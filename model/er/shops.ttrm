@@ -1,0 +1,60 @@
+package hartland
+
+model er
+
+// NH-D156 · Transakční entita. Druhý pád množného čísla je „pokladních účtenek“.
+// Klíč zapisovače tvoří kód místa, číslo pokladny a okamžik vydání.
+def entity shop_receipt {
+    description: "Jeden řádek představuje jednu vydanou účtenku vlastní prodejny včetně částky s DPH a způsobu platby."
+    displayLabel: { cs: "Pokladní účtenka" }
+    labelPlural: "pokladní účtenky"
+    attributes: [
+        def attribute id               { type: bigint, isKey: true },
+        def attribute site_id          { type: bigint, description: "Místo vlastní prodejny." },
+        def attribute issued_at        { type: datetime, description: "Okamžik vydání účtenky, jehož místní den se určuje v časovém pásmu Europe/Prague." },
+        def attribute register_no      { type: int },
+        def attribute gross_amount_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute payment_method {
+            type: text,
+            valueLabels: {
+                "transfer": { cs: "Převodem" },
+                "card":     { cs: "Kartou" },
+                "prepaid":  { cs: "Předem" },
+                "cash":     { cs: "Hotově" }
+            }
+        }
+    ]
+}
+
+// NH-D156 · Kmenová entita. Druhý pád množného čísla je „položek nabídky“.
+// Jedinečný kód tvoří klíč zapisovače.
+def entity menu_item {
+    description: "Jeden řádek představuje položku kavárenské nabídky s cenou včetně DPH a případnou surovinou a spotřebou na porci."
+    displayLabel: { cs: "Položka nabídky" }
+    labelPlural: "položky nabídky"
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id               { type: bigint, isKey: true },
+        def attribute code             { type: text },
+        def attribute name             { type: text },
+        def attribute gross_price_czk  { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute vat_rate         { type: { type: decimal, length: 5, precision: 2 }, description: "Sazba DPH položky nabídky, nezávislá na sazbě suroviny." },
+        def attribute ingredient_sku_id { type: bigint, optional: true },
+        def attribute ingredient_qty_g  { type: { type: decimal, length: 8, precision: 1 }, optional: true }
+    ]
+}
+
+// NH-D156 · Interní transakční zdroj. Zapisovač vyplní jeden typ položky, oba odkazy jsou ve schématu volitelné nezávisle.
+// Klíč zapisovače tvoří identifikátor účtenky a pořadí položky, které se samostatně neukládá.
+def entity shop_receipt_line {
+    description: "Jeden řádek představuje prodejní položku účtenky a na prodej se ptejte prostřednictvím prodeje ve vlastní prodejně (`shop_sales`)."
+    attributes: [
+        def attribute id                   { type: bigint, isKey: true },
+        def attribute shop_receipt_id      { type: bigint },
+        def attribute sku_id               { type: bigint, optional: true },
+        def attribute menu_item_id         { type: bigint, optional: true },
+        def attribute quantity             { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute gross_unit_price_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute vat_rate             { type: { type: decimal, length: 5, precision: 2 } }
+    ]
+}

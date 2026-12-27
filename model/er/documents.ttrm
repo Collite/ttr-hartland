@@ -1,0 +1,125 @@
+package hartland
+
+model er
+
+// NH-D156 · Strukturální entita registru dokumentů. Jedinečný kód tvoří klíč zapisovače.
+def entity document {
+    description: "Jeden řádek představuje záznam v registru dokumentů s původem, formátem a technickým odkazem na soubor."
+    displayLabel: { cs: "Dokument" }
+    labelPlural: "dokumenty"
+    semantics { code: code }
+    attributes: [
+        def attribute id   { type: bigint, isKey: true },
+        def attribute code { type: text },
+        def attribute family {
+            type: text,
+            valueLabels: {
+                "return_request":       { cs: "Reklamace" },
+                "complaint":            { cs: "Stížnost" },
+                "promotion_sheet":      { cs: "Promoční list" },
+                "price_memo":           { cs: "Cenové sdělení" },
+                "product_announcement": { cs: "Oznámení o výrobku" },
+                "policy":               { cs: "Směrnice" },
+                "campaign_brief":       { cs: "Zadání kampaně" },
+                "competitor_note":      { cs: "Konkurenční zpráva" }
+            }
+        },
+        def attribute received_at { type: datetime },
+        def attribute channel {
+            type: text,
+            valueLabels: {
+                "email":       { cs: "E-mail" },
+                "web_form":    { cs: "Webový formulář" },
+                "letter_scan": { cs: "Naskenovaný dopis" },
+                "internal":    { cs: "Interní" }
+            }
+        },
+        def attribute sender_name        { type: text, optional: true },
+        def attribute sender_email       { type: text, optional: true },
+        // Sloupec ani navigace na zákazníka nepatří do extrakční projekce DocWH.
+        def attribute sender_customer_id { type: bigint, optional: true },
+        def attribute format {
+            type: text,
+            valueLabels: {
+                "eml":  { cs: "E-mailová zpráva" },
+                "md":   { cs: "Textový dokument" },
+                "docx": { cs: "Dokument Word" },
+                "pdf":  { cs: "PDF" },
+                "json": { cs: "Formulářová data" },
+                "xlsx": { cs: "Tabulka Excel" }
+            }
+        },
+        def attribute file_path   { type: text, description: "Technická cesta k souboru pro oprávněnou práci s dokumentem." },
+        def attribute file_sha256 { type: text, description: "Kontrolní součet souboru pro ověření původu." }
+        // Atribut language_code čeká na deklaraci původního fyzického sloupce language (ttr-core#353).
+    ]
+}
+
+// NH-D156 · Transakční entita obchodní evidence mimo extrakční projekci DocWH. Jedinečný kód tvoří klíč zapisovače.
+def entity complaint {
+    description: "Jeden řádek zachycuje evidovanou stížnost zákazníka s případnými vazbami na dokument, položku a obchodní případ."
+    displayLabel: { cs: "Stížnost" }
+    labelPlural: "stížnosti"
+    semantics { code: code }
+    attributes: [
+        def attribute id          { type: bigint, isKey: true },
+        def attribute code        { type: text },
+        def attribute customer_id { type: bigint },
+        def attribute document_id { type: bigint, optional: true },
+        def attribute received_on { type: date },
+        def attribute complaint_type {
+            type: text,
+            valueLabels: {
+                "quality":  { cs: "Kvalita" },
+                "delivery": { cs: "Doručení" },
+                "service":  { cs: "Služby" },
+                "price":    { cs: "Cena" },
+                "other":    { cs: "Jiné" }
+            }
+        },
+        def attribute sku_id         { type: bigint, optional: true },
+        def attribute sales_order_id { type: bigint, optional: true },
+        def attribute invoice_id     { type: bigint, optional: true },
+        def attribute shipment_id    { type: bigint, optional: true },
+        def attribute severity {
+            type: text,
+            valueLabels: {
+                "low":    { cs: "Nízká" },
+                "medium": { cs: "Střední" },
+                "high":   { cs: "Vysoká" }
+            }
+        },
+        def attribute status {
+            type: text,
+            valueLabels: {
+                "open":         { cs: "Otevřená" },
+                "acknowledged": { cs: "Potvrzená" },
+                "resolved":     { cs: "Vyřešená" },
+                "rejected":     { cs: "Zamítnutá" }
+            }
+        },
+        def attribute resolution  { type: text, optional: true },
+        def attribute resolved_on { type: date, optional: true },
+        def attribute owner_id    { type: bigint, optional: true },
+        def attribute source {
+            type: text,
+            valueLabels: {
+                "generated": { cs: "Vygenerováno" },
+                "pipeline":  { cs: "Vytěženo z dokumentu" }
+            }
+        }
+    ]
+}
+
+// NH-D156 · Strukturální zdroj výhradně pro hodnotitele DocWH. Cizí klíč na dokument je zároveň primárním klíčem.
+// Nezpřístupňovat v Golemu, extrakci, obchodním katalogu, vyhledávání ani obecných vztazích včetně zpětné navigace.
+def entity document_golden {
+    description: "Jeden řádek je součástí interního klíče odpovědí pro jediný dokument a je určen výhradně oddělenému hodnotiteli DocWH."
+    attributes: [
+        def attribute document_id { type: bigint, isKey: true },
+        def attribute schema      { type: text },
+        // Oba strukturované sloupce jsou v PostgreSQL typu jsonb a připnutý databázový model je eviduje jako text.
+        def attribute payload     { type: text },
+        def attribute mentions    { type: text }
+    ]
+}

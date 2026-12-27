@@ -1,0 +1,161 @@
+package hartland
+
+model er
+
+def entity calendar {
+    description: "Jeden řádek představuje den s kalendářními údaji, příznakem pracovního dne a případným českým svátkem."
+    displayLabel: { cs: "Kalendářní den" }
+    labelPlural: "Kalendářní dny"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute day            { type: date, isKey: true },
+        def attribute year           { type: int },
+        def attribute quarter        { type: int },
+        def attribute month          { type: int },
+        def attribute iso_week       { type: int },
+        def attribute iso_year       { type: int },
+        def attribute weekday        { type: int },
+        def attribute weekday_name   { type: text },
+        def attribute is_working_day { type: bool },
+        def attribute holiday_name   { type: text, optional: true },
+        def attribute season {
+            type: text,
+            valueLabels: {
+                "zima":   { cs: "Zima" },
+                "jaro":   { cs: "Jaro" },
+                "léto":   { cs: "Léto" },
+                "podzim": { cs: "Podzim" }
+            }
+        }
+    ]
+}
+
+def entity region {
+    description: "Jeden řádek představuje obchodní region Hartlandu s evidovaným oblastním manažerem."
+    displayLabel: { cs: "Region" }
+    labelPlural: "Regiony"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id              { type: bigint, isKey: true },
+        def attribute code            { type: text },
+        def attribute name            { type: text },
+        def attribute area_manager_id { type: bigint, description: "Manažer evidovaný při sestavení organizace; časovou odpovědnost určuje pověření." }
+    ]
+}
+
+def entity kraj {
+    description: "Jeden řádek představuje český kraj s kódem CZ-NUTS 3."
+    displayLabel: { cs: "Kraj" }
+    labelPlural: "Kraje"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id   { type: bigint, isKey: true },
+        def attribute code { type: text },
+        def attribute name { type: text }
+    ]
+}
+
+def entity okres {
+    description: "Jeden řádek představuje okres nebo pražský správní obvod, případně s odkazem na souhrnný okres."
+    displayLabel: { cs: "Okres" }
+    labelPlural: "Okresy"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id              { type: bigint, isKey: true },
+        def attribute code            { type: text },
+        def attribute name            { type: text },
+        def attribute kraj_id         { type: bigint },
+        def attribute parent_id       { type: bigint, optional: true },
+        def attribute affluence_index { type: { type: decimal, length: 4, precision: 3 }, description: "Uložený modelový index odvozený z mzdových podkladů." },
+        def attribute population      { type: int }
+    ]
+}
+
+def entity area {
+    description: "Jeden řádek představuje obchodní území v jednom regionu, pro které lze evidovat pověření obchodního zástupce."
+    displayLabel: { cs: "Oblast" }
+    labelPlural: "Oblasti"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id        { type: bigint, isKey: true },
+        def attribute code      { type: text },
+        def attribute name      { type: text },
+        def attribute region_id { type: bigint }
+    ]
+}
+
+def entity area_okres {
+    description: "Jeden řádek eviduje přímé přiřazení okresu k obchodní oblasti, na kterou se ptejte pro přehled jejích okresů."
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute area_id  { type: bigint, isKey: true },
+        def attribute okres_id { type: bigint, isKey: true, description: "Okres má v tomto zdroji nejvýše jednu přímou oblast." }
+    ]
+}
+
+def entity weather_daily {
+    description: "Jeden řádek představuje simulované počasí obchodního regionu v daném dni s průměrnou teplotou ve °C, srážkami v mm a příznaky sněhu a mimořádného počasí."
+    displayLabel: { cs: "Denní počasí" }
+    labelPlural: "Denní počasí"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute region_id   { type: bigint, isKey: true },
+        def attribute day         { type: date, isKey: true },
+        def attribute temp_mean_c { type: { type: decimal, length: 4, precision: 1 } },
+        def attribute precip_mm   { type: { type: decimal, length: 5, precision: 1 } },
+        def attribute has_snow    { type: bool },
+        def attribute is_severe   { type: bool }
+    ]
+}
+
+def entity site {
+    description: "Jeden řádek představuje fyzické místo skupiny, například centrálu, závod, distribuční centrum nebo vlastní prodejnu."
+    displayLabel: { cs: "Provozní místo" }
+    labelPlural: "Provozní místa"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id   { type: bigint, isKey: true },
+        def attribute code { type: text },
+        def attribute name { type: text },
+        def attribute site_type {
+            type: text,
+            valueLabels: {
+                "hq":      { cs: "Centrála" },
+                "factory": { cs: "Závod" },
+                "dc":      { cs: "Distribuční centrum" },
+                "shop":    { cs: "Vlastní prodejna" }
+            }
+        },
+        def attribute legal_entity_id { type: bigint },
+        def attribute town            { type: text },
+        def attribute okres_id        { type: bigint },
+        def attribute lat             { type: { type: decimal, length: 9, precision: 6 } },
+        def attribute lon             { type: { type: decimal, length: 9, precision: 6 } }
+    ]
+}
+
+def entity legal_entity {
+    description: "Jeden řádek představuje společnost skupiny v roli centrály nebo závodu."
+    displayLabel: { cs: "Právnická osoba" }
+    labelPlural: "Právnické osoby"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id   { type: bigint, isKey: true },
+        def attribute code { type: text },
+        def attribute name { type: text },
+        def attribute ico  { type: text, description: "Identifikační číslo osoby uložené jako text." },
+        def attribute company_role {
+            type: text,
+            valueLabels: {
+                "center":  { cs: "Centrála" },
+                "factory": { cs: "Závod" }
+            }
+        }
+    ]
+}

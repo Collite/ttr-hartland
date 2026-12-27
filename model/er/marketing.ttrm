@@ -1,0 +1,143 @@
+package hartland
+
+model er
+
+def entity campaign {
+    description: "Jeden řádek představuje kampaň jedné produktové řady s dobou platnosti, mediálními příznaky a evidovaným rozpočtem."
+    displayLabel: { cs: "Kampaň" }
+    labelPlural: "kampaně"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute code { type: text },
+        def attribute name { type: text },
+        def attribute product_line_id { type: bigint },
+        def attribute valid_from { type: date, description: "První den platnosti včetně." },
+        def attribute valid_to { type: date, description: "Poslední den platnosti včetně." },
+        def attribute has_tv { type: bool },
+        def attribute has_outdoor { type: bool },
+        def attribute has_digital { type: bool },
+        def attribute has_instore { type: bool },
+        def attribute budget_czk { type: { type: decimal, length: 14, precision: 2 }, description: "Evidovaný rozpočet kampaně v Kč." },
+        def attribute owner_id { type: bigint },
+        def attribute document_id { type: bigint, optional: true }
+    ]
+}
+
+def entity promotion {
+    description: "Jeden řádek popisuje jednu časově vymezenou akci pro produktovou řadu s cílem a obchodní mechanikou."
+    displayLabel: { cs: "Promoce" }
+    labelPlural: "promoce"
+    // NH-D156 · Kmenová entita.
+    semantics { name: name, code: code }
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute code { type: text },
+        def attribute name { type: text },
+        def attribute campaign_id { type: bigint, optional: true },
+        def attribute goal { type: text },
+        def attribute target_product_line_id { type: bigint },
+        def attribute target_sku_id { type: bigint, optional: true, description: "Prodejní položka, která zpřesňuje cílovou produktovou řadu." },
+        def attribute target_uplift_pct { type: { type: decimal, length: 6, precision: 2 } },
+        def attribute target_period_weeks { type: int },
+        def attribute estimated_budget_czk { type: { type: decimal, length: 14, precision: 2 }, description: "Evidovaný odhad rozpočtu promoce v Kč." },
+        def attribute valid_from { type: date, description: "První den platnosti včetně." },
+        def attribute valid_to { type: date, description: "Poslední den platnosti včetně." },
+        def attribute mechanic {
+            type: text,
+            valueLabels: {
+                "price_off":             { cs: "Cenová sleva" },
+                "conditional_price_off": { cs: "Podmíněná sleva" },
+                "free_goods_same":       { cs: "Zboží zdarma stejné" },
+                "free_goods_other":      { cs: "Zboží zdarma jiné" }
+            }
+        },
+        def attribute discount_pct { type: { type: decimal, length: 5, precision: 2 }, optional: true },
+        def attribute condition_sku_id { type: bigint, optional: true, description: "Prodejní položka v podmínce promoce." },
+        def attribute condition_qty { type: { type: decimal, length: 12, precision: 3 }, optional: true },
+        def attribute reward_sku_id { type: bigint, optional: true, description: "Prodejní položka poskytovaná jako odměna." },
+        def attribute reward_qty { type: { type: decimal, length: 12, precision: 3 }, optional: true },
+        def attribute is_mandatory { type: bool },
+        def attribute is_pre_stocking { type: bool },
+        def attribute owner_id { type: bigint },
+        def attribute status {
+            type: text,
+            description: "Stav promoce ke konci příslušného výstupu, historickou platnost určují data platnosti.",
+            valueLabels: {
+                "draft":    { cs: "Návrh" },
+                "approved": { cs: "Schválená" },
+                "running":  { cs: "Probíhající" },
+                "closed":   { cs: "Ukončená" }
+            }
+        },
+        def attribute document_id { type: bigint, optional: true }
+    ]
+}
+
+def entity promotion_eligibility {
+    description: "Jeden řádek zachycuje jednu povolenou hodnotu vybraného druhu rozsahu promoce."
+    displayLabel: { cs: "Omezení působnosti promoce" }
+    labelPlural: "omezení působnosti promoce"
+    // NH-D156 · Strukturní entita.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute promotion_id { type: bigint },
+        def attribute scope_kind {
+            type: text,
+            valueLabels: {
+                "channel":     { cs: "Kanál" },
+                "chain":       { cs: "Řetězec" },
+                "region":      { cs: "Region" },
+                "store_class": { cs: "Typ prodejny" },
+                "phase":       { cs: "Fáze zákazníka" }
+            }
+        },
+        def attribute scope_value { type: text, description: "Uložená hodnota, jejíž význam určuje druh rozsahu." }
+    ]
+}
+
+def entity promotion_exclusion {
+    description: "Jeden řádek označuje dvojici promocí, které se neuplatní společně na jedné objednávce, kde mezi použitelnými kandidáty zůstává dříve vydaná."
+    displayLabel: { cs: "Vzájemně vyloučené promoce" }
+    labelPlural: "vzájemně vyloučené promoce"
+    // NH-D156 · Strukturní entita.
+    attributes: [
+        def attribute promotion_id { type: bigint, isKey: true },
+        def attribute excluded_promotion_id { type: bigint, isKey: true }
+    ]
+}
+
+def entity promotion_result {
+    description: "Jeden řádek je určen pro evidované výsledky jedné promoce za týden označený jeho pondělím."
+    displayLabel: { cs: "Výsledek promoce" }
+    labelPlural: "výsledky promoce"
+    // NH-D156 · Transakční entita.
+    // Deklarovaný zdroj bez doloženého zapisovače.
+    attributes: [
+        def attribute promotion_id { type: bigint, isKey: true },
+        def attribute week { type: date, isKey: true, description: "Pondělí týdne, za který je výsledek evidován." },
+        def attribute baseline_cases { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute actual_cases { type: { type: decimal, length: 12, precision: 3 } },
+        def attribute uplift_pct { type: { type: decimal, length: 7, precision: 2 } },
+        def attribute promotion_cost_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute free_goods_cost_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute incremental_net_revenue_czk { type: { type: decimal, length: 14, precision: 2 } },
+        def attribute incremental_customer_margin_czk { type: { type: decimal, length: 14, precision: 2 } }
+    ]
+}
+
+def entity campaign_cost {
+    description: "Jeden řádek je určen pro evidovanou částku kampaně podle měsíce a média, na kterou se ptejte přes plánované marketingové náklady (marketing_cost, měsíc × produktová řada)."
+    // NH-D156 · Transakční entita.
+    // Deklarovaný interní zdroj bez doloženého zapisovače.
+    // Média podle inventáře: televize, venkovní reklama, digitální kanály, v prodejně a agentura.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute campaign_id { type: bigint },
+        def attribute month { type: date },
+        def attribute media { type: text, valueLabels: { "tv": { cs: "Televize" }, "outdoor": { cs: "Venkovní reklama" }, "digital": { cs: "Digitální kanály" }, "instore": { cs: "V prodejně" }, "agency": { cs: "Agentura" } } },
+        def attribute recorded_amount_czk { type: { type: decimal, length: 14, precision: 2 }, description: "Částka evidovaná ve zdroji v Kč." },
+        def attribute ap_invoice_id { type: bigint, optional: true }
+    ]
+}

@@ -1,0 +1,130 @@
+package hartland
+
+model er
+
+def entity standard_price_list {
+    description: "Jeden řádek představuje čtvrtletní vydání standardního ceníku Hartlandu."
+    displayLabel: { cs: "Standardní ceník" }
+    labelPlural: "standardní ceníky"
+    // NH-D156 · Kmenová entita.
+    semantics { code: code }
+    attributes: [
+        def attribute id          { type: bigint, isKey: true },
+        def attribute code        { type: text, description: "Jedinečný kód vydání." },
+        def attribute valid_from  { type: date, description: "První den platnosti včetně." },
+        def attribute valid_to    { type: date, description: "Poslední den platnosti včetně." },
+        def attribute issuer_id   { type: bigint, description: "Zaměstnanec, který vydal ceník." },
+        def attribute document_id { type: bigint, optional: true }
+    ]
+}
+
+def entity standard_price {
+    description: "Jeden řádek eviduje ceny prodejní položky v konkrétním vydání standardního ceníku a pro jejich čtení se ptejte na položku ceníku."
+    // NH-D156 · Strukturní entita.
+    attributes: [
+        def attribute standard_price_list_id { type: bigint, isKey: true },
+        def attribute sku_id                 { type: bigint, isKey: true },
+        def attribute price_case_czk         { type: { type: decimal, length: 14, precision: 2 }, description: "Uložená cena za karton v Kč bez DPH." },
+        def attribute price_piece_czk        { type: { type: decimal, length: 14, precision: 2 }, description: "Uložená cena za kus v Kč bez DPH." },
+        def attribute purchase_price_case    { type: { type: decimal, length: 14, precision: 2 }, description: "Uložená interní nákupní cena za karton v Kč." }
+    ]
+}
+
+def entity channel_price_list {
+    description: "Jeden řádek představuje měsíční vydání ceníku jednoho obchodního kanálu."
+    displayLabel: { cs: "Kanálový ceník" }
+    labelPlural: "kanálové ceníky"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute id { type: bigint, isKey: true },
+        def attribute channel {
+            type: text,
+            description: "Obchodní kanál ceníku, který je společně s prvním dnem platnosti jedinečný.",
+            valueLabels: {
+                "big_retail":   { cs: "Velké řetězce" },
+                "small_retail": { cs: "Tradiční trh" },
+                "gas_ka":       { cs: "Čerpací stanice – klíčoví zákazníci" },
+                "own_shops":    { cs: "Vlastní prodejny" },
+                "web":          { cs: "E-shop" },
+                "vending":      { cs: "Automaty" },
+                "horeca":       { cs: "Gastro" }
+            }
+        },
+        def attribute valid_from  { type: date, description: "První den platnosti včetně." },
+        def attribute valid_to    { type: date, description: "Poslední den platnosti včetně." },
+        def attribute price_factor { type: { type: decimal, length: 5, precision: 3 }, description: "Uložený cenový koeficient pro toto vydání." },
+        def attribute document_id { type: bigint, optional: true }
+    ]
+}
+
+def entity channel_price {
+    description: "Jeden řádek eviduje ceny položky v konkrétním vydání kanálového ceníku a pro jejich čtení se ptejte na položku ceníku."
+    // NH-D156 · Strukturní entita.
+    attributes: [
+        def attribute channel_price_list_id { type: bigint, isKey: true },
+        def attribute sku_id                { type: bigint, isKey: true },
+        def attribute price_case_czk        { type: { type: decimal, length: 14, precision: 2 }, description: "Uložená cena za karton v Kč, v kanálu e-shop včetně DPH a v ostatních kanálech bez DPH." },
+        def attribute price_piece_czk       { type: { type: decimal, length: 14, precision: 2 }, description: "Uložená cena za kus v Kč, v kanálu e-shop včetně DPH a v ostatních kanálech bez DPH." },
+        def attribute is_override           { type: bool, description: "Příznak evidované výjimky pro položku v tomto vydání." }
+    ]
+}
+
+def entity customer_condition {
+    description: "Jeden řádek představuje měsíční objemové a sortimentní podmínky maloobchodního zákazníka podle předchozího měsíce."
+    displayLabel: { cs: "Podmínka zákazníka" }
+    labelPlural: "podmínky zákazníka"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute customer_id                 { type: bigint, isKey: true },
+        def attribute month                       { type: date, isKey: true, description: "První den měsíce, pro který jsou podmínky evidovány." },
+        def attribute prev_month_net_revenue_czk  { type: { type: decimal, length: 14, precision: 2 }, description: "Čisté tržby z předchozího měsíce v Kč." },
+        def attribute volume_tier                 { type: text, optional: true, description: "Evidované objemové pásmo." },
+        def attribute volume_pct                  { type: { type: decimal, length: 5, precision: 2 }, description: "Evidované procento objemové slevy." },
+        def attribute prev_month_lines_bought     { type: int, description: "Počet produktových řad nakoupených v předchozím měsíci." },
+        def attribute bought_multiple_businesses  { type: bool, description: "Příznak nákupu z více než jedné obchodní oblasti v předchozím měsíci." },
+        def attribute cross_sell_tier             { type: text, optional: true, description: "Evidované pásmo šíře sortimentu." },
+        def attribute cross_sell_pct              { type: { type: decimal, length: 5, precision: 2 }, description: "Evidované procento slevy za šíři sortimentu." }
+    ]
+}
+
+def entity price_agreement {
+    description: "Jeden řádek představuje časově platnou cenovou dohodu jednoho zákazníka evidovanou pod vlastním kódem."
+    displayLabel: { cs: "Cenová dohoda" }
+    labelPlural: "cenové dohody"
+    // NH-D156 · Kmenová entita.
+    semantics { code: code }
+    attributes: [
+        def attribute id              { type: bigint, isKey: true },
+        def attribute code            { type: text, description: "Jedinečný kód cenové dohody." },
+        def attribute customer_id     { type: bigint },
+        def attribute sku_id          { type: bigint, optional: true },
+        def attribute product_line_id { type: bigint, optional: true },
+        def attribute agreement_type {
+            type: text,
+            valueLabels: {
+                "agreed_discount":  { cs: "Dohodnutá sleva" },
+                "individual_price": { cs: "Individuální cena" },
+                "retro_bonus":      { cs: "Retro bonus" }
+            }
+        },
+        def attribute discount_pct      { type: { type: decimal, length: 5, precision: 2 }, optional: true },
+        def attribute price_case_czk    { type: { type: decimal, length: 14, precision: 2 }, optional: true, description: "Uložená cena za karton v Kč, pokud ji dohoda uvádí." },
+        def attribute valid_from        { type: date, description: "První den platnosti včetně." },
+        def attribute valid_to          { type: date, description: "Poslední den platnosti včetně." },
+        def attribute agreed_by_id      { type: bigint, description: "Zaměstnanec, který sjednal dohodu." },
+        def attribute budget_charge_czk { type: { type: decimal, length: 14, precision: 2 }, optional: true, description: "Uložená rezervovaná částka dohody v Kč." }
+    ]
+}
+
+def entity discount_budget {
+    description: "Jeden řádek zachycuje čtvrtletní obchodní rozpočet slev zaměstnance a jeho evidované čerpání."
+    displayLabel: { cs: "Rozpočet slev" }
+    labelPlural: "rozpočty slev"
+    // NH-D156 · Kmenová entita.
+    attributes: [
+        def attribute employee_id { type: bigint, isKey: true },
+        def attribute quarter     { type: date, isKey: true, description: "První den příslušného čtvrtletí." },
+        def attribute budget_czk  { type: { type: decimal, length: 14, precision: 2 }, description: "Evidovaný rozpočet slev v Kč." },
+        def attribute used_czk    { type: { type: decimal, length: 14, precision: 2 }, description: "Evidované čerpání slev v Kč." }
+    ]
+}
