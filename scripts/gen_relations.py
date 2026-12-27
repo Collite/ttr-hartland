@@ -33,7 +33,7 @@ ATTRIBUTE_MAP = re.compile(
     rf"target:\s*\{{\s*column:\s*db\.hartland\.({IDENT})\.({IDENT})\s*\}}\s*\}}"
 )
 RELATION = re.compile(
-    rf'^def relation ({IDENT})\s*\{{\s*from:\s*er\.entity\.({IDENT})\s*,\s*'
+    rf"^def relation ({IDENT})\s*\{{\s*from:\s*er\.entity\.({IDENT})\s*,\s*"
     rf'to:\s*er\.entity\.({IDENT})\s*,\s*cardinality:\s*\{{\s*from:\s*"(0\.\.\*|0\.\.1|1)"\s*,\s*'
     rf'to:\s*"(0\.\.1|1)"\s*\}}\s*,\s*binding:\s*\{{\s*fk:\s*db\.hartland\.({IDENT})\s*\}}\s*\}}\s*$'
 )
@@ -47,10 +47,7 @@ def put_unique[K, V](mapping: dict[K, V], key: K, value: V) -> None:
 
 def safe_lines(path: Path) -> str:
     # Do not carry scorer references into any lookup or emitted declaration.
-    return "\n".join(
-        line for line in path.read_text(encoding="utf-8").splitlines()
-        if SCORER not in line.casefold()
-    )
+    return "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if SCORER not in line.casefold())
 
 
 def collect_fks(text: str) -> dict[str, tuple[list[tuple[str, str]], list[tuple[str, str]]]]:
@@ -116,9 +113,9 @@ def render() -> str:
             raise ValueError(f"Ambiguous or mismatched relation identity: {fk}")
         names.add(name)
         output.append(
-            f'def relation {name} {{ from: er.entity.{source}, to: er.entity.{target}, '
+            f"def relation {name} {{ from: er.entity.{source}, to: er.entity.{target}, "
             f'cardinality: {{ from: "{from_card}", to: "{to_card}" }}, '
-            f'binding: {{ fk: db.hartland.{fk} }} }}'
+            f"binding: {{ fk: db.hartland.{fk} }} }}"
         )
     return "\n".join(output) + "\n"
 
