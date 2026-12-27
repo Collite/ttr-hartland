@@ -128,9 +128,9 @@ def entity promotion_result {
 }
 
 def entity campaign_cost {
-    description: "Jeden řádek je určen pro evidovanou částku kampaně podle měsíce a média, na kterou se ptejte přes plánované marketingové náklady (marketing_cost, měsíc × produktová řada)."
+    description: "Jeden řádek je určen pro evidovanou částku kampaně podle měsíce a média. Rozpočet kampaně se uvádí samostatně."
     // NH-D156 · Transakční entita.
-    // Deklarovaný interní zdroj bez doloženého zapisovače.
+    // Simulovaný nákup není důkazem úhrady.
     // Média podle inventáře: televize, venkovní reklama, digitální kanály, v prodejně a agentura.
     attributes: [
         def attribute id { type: bigint, isKey: true },
